@@ -1,0 +1,2432 @@
+<!DOCTYPE html>
+<html lang="ru" style="--tg-viewport-height: 100vh; --tg-viewport-stable-height: 100vh; --title: #f3e8ff; --accent: #c084fc; --glow: rgba(139, 61, 255, 0.24); --vh-unit: 8.0267px;"><head><base href="https://1728761867-atari-embeds.googleusercontent.com/embeds/e9f004d2045d8d685e0d30ff495060e5/inner-frame-minified.html?jsh=m%3B%2F_%2Fscs%2Fabc-static%2F_%2Fjs%2Fk%3Dgapi.lb.ru.ugidtXzoa70.O%2Fd%3D1%2Frs%3DAHpOoo_i-BJ1j_21jC_eCMo7zBFsydVtkg%2Fm%3D__features__" target="_blank">
+      <script>
+        (function() {
+          if (window.__atariInitRender) {
+            window.__atariInitRender(false);
+            return;
+          }
+          var isLiquid = false;
+          var guardsInstalled = false;
+          var LOCAL_DOWNLOAD_URL_RE = /^(?:blob|data):/i;
+          var PROTOCOL_RELATIVE_RE = /^[\/\\]{2}/;
+          var FORBIDDEN_TAG_RE = /^(?:iframe|frame|object|embed)$/i;
+          var XLINK_NS = 'http://www.w3.org/1999/xlink';
+          var origPreventDefault = Event.prototype.preventDefault;
+          var origStopPropagation = Event.prototype.stopPropagation;
+          var origStopImmediatePropagation =
+              Event.prototype.stopImmediatePropagation;
+          var origAddEventListener = EventTarget.prototype.addEventListener;
+          var origRemoveEventListener =
+              EventTarget.prototype.removeEventListener;
+          var origWindowStop = window.stop ? window.stop.bind(window) : null;
+          var origElementRemove = Element.prototype.remove;
+          var origGetAttribute = Element.prototype.getAttribute;
+          var origGetAttributeNS = Element.prototype.getAttributeNS;
+          var origHasAttribute = Element.prototype.hasAttribute;
+          var origHasAttributeNS = Element.prototype.hasAttributeNS;
+          var origSetAttribute = Element.prototype.setAttribute;
+          var origSetAttributeNS = Element.prototype.setAttributeNS;
+          var origSetAttributeNode = Element.prototype.setAttributeNode;
+          var origSetAttributeNodeNS = Element.prototype.setAttributeNodeNS;
+          var origRemoveAttribute = Element.prototype.removeAttribute;
+          var origRemoveAttributeNS = Element.prototype.removeAttributeNS;
+          var origComposedPath = Event.prototype.composedPath;
+          var origCreateElement = Document.prototype.createElement;
+          var origCreateElementNS = Document.prototype.createElementNS;
+          var validatingEvents =
+              typeof WeakSet !== 'undefined' ? new WeakSet() : null;
+          var activeDeferredListeners = null;
+          var inProgrammaticClick = 0;
+
+          function isLinkElement(el) {
+            var tag = el && el.tagName && el.tagName.toLowerCase();
+            return tag === 'a' || tag === 'area';
+          }
+
+          function hasLinkHref(link) {
+            return origHasAttribute.call(link, 'href') ||
+                origHasAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns the href of an HTML or SVG link, which may only have the
+          // legacy xlink:href attribute.
+          function getLinkHref(link) {
+            return origGetAttribute.call(link, 'href') ||
+                origGetAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          function removeLinkHref(link) {
+            origRemoveAttribute.call(link, 'href');
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+          }
+
+          // Returns whether the link downloads a file that the app created,
+          // which doesn't send data to other sites.
+          function isLocalDownloadLink(link, href) {
+            return origHasAttribute.call(link, 'download') &&
+                LOCAL_DOWNLOAD_URL_RE.test(href);
+          }
+
+          function isRefreshValue(val) {
+            return String(val || '').trim().toLowerCase() === 'refresh';
+          }
+
+          function purgeMetaRefresh(root) {
+            if (!root || !root.querySelectorAll) return;
+            var metas = root.querySelectorAll('meta[http-equiv]');
+            for (var i = 0; i < metas.length; i++) {
+              if (isRefreshValue(
+                  origGetAttribute.call(metas[i], 'http-equiv'))) {
+                origElementRemove.call(metas[i]);
+              }
+            }
+            var frames = root.querySelectorAll('iframe, frame, object, embed');
+            for (var j = 0; j < frames.length; j++) {
+              origElementRemove.call(frames[j]);
+            }
+          }
+
+          function getParentOrHost(node) {
+            if (!node) return null;
+            if (node.parentElement) return node.parentElement;
+            var parent = node.parentNode;
+            return parent && parent.host ? parent.host : null;
+          }
+
+          function findLinkFromNode(startNode, requireHref) {
+            var el = startNode;
+            while (el && el !== document) {
+              if (isLinkElement(el) && (!requireHref || hasLinkHref(el))) {
+                return el;
+              }
+              el = getParentOrHost(el);
+            }
+            return null;
+          }
+
+          function findLinkFromEvent(e) {
+            if (origComposedPath) {
+              try {
+                var path = origComposedPath.call(e);
+                for (var i = 0; i < path.length; i++) {
+                  var node = path[i];
+                  if (isLinkElement(node) && hasLinkHref(node)) {
+                    return node;
+                  }
+                }
+              } catch (err) {}
+            }
+            return findLinkFromNode(e.target, true);
+          }
+
+          // Keeps the app from opening popups, navigating its frame, and
+          // adding meta refresh tags. document.open() keeps the window, its
+          // prototypes, and the document, so these are installed once per
+          // frame rather than on every render.
+          function installNavigationGuards() {
+            try {
+              Object.defineProperty(window, 'open', {
+                value: function() {
+                  return null;
+                },
+                writable: false,
+                configurable: false
+              });
+            } catch (err) {
+              window.open = function() {
+                return null;
+              };
+            }
+            if (window.navigation && window.navigation.addEventListener) {
+              origAddEventListener.call(
+                  window.navigation, 'navigate', function(e) {
+                    if (!e.cancelable || e.destination.sameDocument) return;
+                    if (e.downloadRequest !== null &&
+                        LOCAL_DOWNLOAD_URL_RE.test(e.destination.url)) {
+                      return;
+                    }
+                    origPreventDefault.call(e);
+                  }, true);
+            }
+            var iframeWinDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentWindow');
+            if (iframeWinDesc && iframeWinDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentWindow', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            var iframeDocDesc = typeof HTMLIFrameElement !== 'undefined' &&
+                Object.getOwnPropertyDescriptor(
+                    HTMLIFrameElement.prototype, 'contentDocument');
+            if (iframeDocDesc && iframeDocDesc.get) {
+              Object.defineProperty(
+                  HTMLIFrameElement.prototype, 'contentDocument', {
+                    get: function() {
+                      return null;
+                    },
+                    configurable: false,
+                    enumerable: true
+                  });
+            }
+            Document.prototype.createElement = function(tagName, options) {
+              if (FORBIDDEN_TAG_RE.test(String(tagName || ''))) {
+                return origCreateElement.call(this, 'div', options);
+              }
+              return origCreateElement.apply(this, arguments);
+            };
+            if (origCreateElementNS) {
+              Document.prototype.createElementNS = function(ns, qName, opts) {
+                var local = String(qName || '').split(':').pop();
+                if (FORBIDDEN_TAG_RE.test(local)) {
+                  return origCreateElement.call(this, 'div');
+                }
+                return origCreateElementNS.apply(this, arguments);
+              };
+            }
+            var origClick = HTMLElement.prototype.click;
+            HTMLElement.prototype.click = function() {
+              var link = findLinkFromNode(this, true);
+              if (link) {
+                var clickHref = (getLinkHref(link) || '').trim();
+                if (!clickHref.startsWith('#') &&
+                    !isLocalDownloadLink(link, clickHref)) {
+                  return;
+                }
+              }
+              inProgrammaticClick++;
+              try {
+                return origClick.apply(this, arguments);
+              } finally {
+                inProgrammaticClick--;
+              }
+            };
+            function isMetaRefreshAttr(el, name, value) {
+              return el && el.tagName &&
+                  el.tagName.toLowerCase() === 'meta' &&
+                  String(name || '').trim().toLowerCase() === 'http-equiv' &&
+                  isRefreshValue(value);
+            }
+            function validateIfActiveLink(el) {
+              if (!activeDeferredListeners || !isLinkElement(el) ||
+                  !hasLinkHref(el)) {
+                return;
+              }
+              var curHref = (getLinkHref(el) || '').trim();
+              if (!curHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    activeDeferredListeners.event, el, curHref,
+                    activeDeferredListeners.programmatic);
+              }
+            }
+            Element.prototype.setAttribute = function(name, value) {
+              if (isMetaRefreshAttr(this, name, value)) {
+                origElementRemove.call(this);
+                return;
+              }
+              var res = origSetAttribute.apply(this, arguments);
+              if (String(name || '').toLowerCase() === 'href') {
+                validateIfActiveLink(this);
+              }
+              return res;
+            };
+            if (origSetAttributeNS) {
+              Element.prototype.setAttributeNS = function(ns, name, value) {
+                var local = String(name || '');
+                if (local.includes(':')) local = local.split(':').pop();
+                if (isMetaRefreshAttr(this, local, value)) {
+                  origElementRemove.call(this);
+                  return;
+                }
+                var res = origSetAttributeNS.apply(this, arguments);
+                if (local.toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNode) {
+              Element.prototype.setAttributeNode = function(attr) {
+                if (attr && isMetaRefreshAttr(this, attr.name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNode.apply(this, arguments);
+                if (attr && String(attr.name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            if (origSetAttributeNodeNS) {
+              Element.prototype.setAttributeNodeNS = function(attr) {
+                var name = attr && (attr.localName || attr.name);
+                if (attr && isMetaRefreshAttr(this, name, attr.value)) {
+                  origElementRemove.call(this);
+                  return null;
+                }
+                var res = origSetAttributeNodeNS.apply(this, arguments);
+                if (String(name || '').toLowerCase() === 'href') {
+                  validateIfActiveLink(this);
+                }
+                return res;
+              };
+            }
+            function wrapHrefSetter(ctor) {
+              if (!ctor || !ctor.prototype) return;
+              var hrefDesc = Object.getOwnPropertyDescriptor(
+                  ctor.prototype, 'href');
+              if (hrefDesc && hrefDesc.set) {
+                Object.defineProperty(ctor.prototype, 'href', {
+                  get: hrefDesc.get,
+                  set: function(value) {
+                    hrefDesc.set.call(this, value);
+                    validateIfActiveLink(this);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            if (typeof HTMLAnchorElement !== 'undefined') {
+              wrapHrefSetter(HTMLAnchorElement);
+            }
+            if (typeof HTMLAreaElement !== 'undefined') {
+              wrapHrefSetter(HTMLAreaElement);
+            }
+            if (typeof HTMLMetaElement !== 'undefined') {
+              var desc = Object.getOwnPropertyDescriptor(
+                  HTMLMetaElement.prototype, 'httpEquiv');
+              if (desc && desc.set) {
+                Object.defineProperty(HTMLMetaElement.prototype, 'httpEquiv', {
+                  get: desc.get,
+                  set: function(value) {
+                    if (isRefreshValue(value)) {
+                      origElementRemove.call(this);
+                      return;
+                    }
+                    desc.set.call(this, value);
+                  },
+                  configurable: true,
+                  enumerable: true
+                });
+              }
+            }
+            Event.prototype.stopPropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopPropagation.apply(this, arguments);
+            };
+            Event.prototype.stopImmediatePropagation = function() {
+              if (validatingEvents && validatingEvents.has(this)) {
+                return;
+              }
+              return origStopImmediatePropagation.apply(this, arguments);
+            };
+            var cancelBubbleDesc = Object.getOwnPropertyDescriptor(
+                Event.prototype, 'cancelBubble');
+            if (cancelBubbleDesc && cancelBubbleDesc.set) {
+              Object.defineProperty(Event.prototype, 'cancelBubble', {
+                get: cancelBubbleDesc.get,
+                set: function(val) {
+                  if (val && validatingEvents && validatingEvents.has(this)) {
+                    return;
+                  }
+                  cancelBubbleDesc.set.call(this, val);
+                },
+                configurable: true,
+                enumerable: true
+              });
+            }
+            function wrapAddEventListener(origFn) {
+              return function(type, listener, options) {
+                var res = origFn.apply(this, arguments);
+                if (activeDeferredListeners &&
+                    type === activeDeferredListeners.type) {
+                  origRemoveEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                  origAddEventListener.call(
+                      window, activeDeferredListeners.type,
+                      activeDeferredListeners.fn, false);
+                }
+                return res;
+              };
+            }
+            var origWinAdd = window.addEventListener || origAddEventListener;
+            EventTarget.prototype.addEventListener =
+                wrapAddEventListener(origAddEventListener);
+            if (typeof Window !== 'undefined' && Window.prototype) {
+              try {
+                Window.prototype.addEventListener =
+                    wrapAddEventListener(origWinAdd);
+              } catch (err) {}
+            }
+            try {
+              window.addEventListener = wrapAddEventListener(origWinAdd);
+            } catch (err) {}
+            function observeMutations(target) {
+              if (!target || typeof MutationObserver === 'undefined') return;
+              new MutationObserver(function(mutations) {
+                if (activeDeferredListeners) {
+                  for (var i = 0; i < mutations.length; i++) {
+                    var m = mutations[i];
+                    if (m.type === 'attributes' &&
+                        isLinkElement(m.target) &&
+                        hasLinkHref(m.target)) {
+                      var mHref = (getLinkHref(m.target) || '').trim();
+                      if (!mHref.startsWith('#')) {
+                        handleLiquidExternalLink(
+                            activeDeferredListeners.event, m.target, mHref,
+                            activeDeferredListeners.programmatic);
+                      }
+                    }
+                  }
+                }
+                purgeMetaRefresh(target);
+              }).observe(target, {
+                childList: true,
+                subtree: true,
+                attributes: true,
+                attributeFilter: ['http-equiv', 'href']
+              });
+            }
+            observeMutations(document);
+            if (Element.prototype.attachShadow) {
+              var origAttachShadow = Element.prototype.attachShadow;
+              Element.prototype.attachShadow = function() {
+                var sr = origAttachShadow.apply(this, arguments);
+                observeMutations(sr);
+                return sr;
+              };
+            }
+          }
+
+          // Returns the URL of an absolute or protocol-relative href, or null.
+          function parseAbsoluteUrl(href) {
+            var candidate =
+                PROTOCOL_RELATIVE_RE.test(href) ? 'https:' + href : href;
+            try {
+              return new URL(candidate);
+            } catch (err) {
+              return null;
+            }
+          }
+
+          // Opens the link in a new tab through the Google redirector, which
+          // warns users before they leave for another site.
+          function routeThroughRedirector(link, url) {
+            var redirectUrl = url.href;
+            if (url.origin !== 'https://www.google.com' ||
+                url.pathname !== '/url' ||
+                !url.searchParams.has('q')) {
+              redirectUrl = 'https://www.google.com/url?q=' +
+                  encodeURIComponent(url.href);
+            }
+            origSetAttribute.call(link, 'href', redirectUrl);
+            origRemoveAttributeNS.call(link, XLINK_NS, 'href');
+            origSetAttribute.call(link, 'target', '_blank');
+            origSetAttribute.call(link, 'rel', 'noopener noreferrer');
+          }
+
+          // Lets Liquid App links open web pages only through the redirector,
+          // and blocks links with other protocols, such as javascript:.
+          // Context menu events rewrite or remove the link attribute so that
+          // "Open link in new tab" also goes through the redirector or is
+          // disabled.
+          function handleLiquidExternalLink(e, link, href, programmatic) {
+            if (isLocalDownloadLink(link, href)) return;
+            if (programmatic || inProgrammaticClick > 0) {
+              removeLinkHref(link);
+              origPreventDefault.call(e);
+              origStopPropagation.call(e);
+              return;
+            }
+            var url = parseAbsoluteUrl(href);
+            var protocol = url ? url.protocol : '';
+            if (protocol === 'http:' || protocol === 'https:') {
+              routeThroughRedirector(link, url);
+            } else if (protocol !== 'mailto:' && protocol !== 'tel:') {
+              if (e.type === 'contextmenu') {
+                removeLinkHref(link);
+              } else {
+                origPreventDefault.call(e);
+                origStopPropagation.call(e);
+              }
+            }
+          }
+
+          function validateLiquidLinkAfterBubble(e, anchor, programmatic) {
+            if (validatingEvents) {
+              validatingEvents.add(e);
+            }
+            var state = {
+              type: e.type,
+              fn: onBubble,
+              event: e,
+              programmatic: programmatic
+            };
+            activeDeferredListeners = state;
+            function checkTarget(ev) {
+              var targetLink = anchor || findLinkFromEvent(ev);
+              if (!targetLink || !hasLinkHref(targetLink)) return;
+              var latestHref = (getLinkHref(targetLink) || '').trim();
+              if (!latestHref.startsWith('#')) {
+                handleLiquidExternalLink(
+                    ev, targetLink, latestHref, programmatic);
+              }
+            }
+            Promise.resolve().then(function() {
+              checkTarget(e);
+              if (activeDeferredListeners === state) {
+                activeDeferredListeners = null;
+              }
+            });
+            function onBubble(ev) {
+              origRemoveEventListener.call(window, ev.type, onBubble, false);
+              checkTarget(ev);
+            }
+            origAddEventListener.call(window, e.type, onBubble, false);
+          }
+
+          function handleLinkClick(e) {
+            var programmatic = inProgrammaticClick > 0;
+            // Find the nearest ancestor link (handles nested icons, spans,
+            // svgs, and shadow DOM).
+            var anchor = findLinkFromEvent(e);
+            if (!anchor) {
+              if (isLiquid) {
+                validateLiquidLinkAfterBubble(e, null, programmatic);
+              }
+              return;
+            }
+
+            if (isLiquid) {
+              validateLiquidLinkAfterBubble(e, anchor, programmatic);
+            }
+            var href = (getLinkHref(anchor) || '').trim();
+            if (!href.startsWith('#')) {
+              if (isLiquid) {
+                handleLiquidExternalLink(e, anchor, href, programmatic);
+              }
+              return;
+            }
+            if (e.type === 'contextmenu') return;
+
+            // Prevent default <base target="_blank"> navigation to a new blank tab.
+            origPreventDefault.call(e);
+            if (!isLiquid) {
+              origStopPropagation.call(e);
+            }
+
+            // Handle empty anchor or top anchor.
+            if (href === '#' || href === '#top') {
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+              return;
+            }
+
+            // Resolve target element by id, falling back to legacy name attribute.
+            var targetId = href.slice(1);
+            try {
+              targetId = decodeURIComponent(targetId);
+            } catch (err) {}
+
+            var targetEl = document.getElementById(targetId);
+            if (!targetEl) {
+              try {
+                var escaped = window.CSS && CSS.escape ? CSS.escape(targetId) : targetId.replace(/["\\]/g, '\\$&');
+                targetEl = document.querySelector('[name="' + escaped + '"]');
+              } catch (err) {}
+            }
+
+            // Smoothly scroll to the target within the embed and update URL hash history.
+            if (targetEl) {
+              targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              if (window.history && window.history.pushState) {
+                window.history.pushState(null, '', href);
+              }
+            }
+          }
+
+          function initRender(nextIsLiquid) {
+            isLiquid = isLiquid || !!nextIsLiquid;
+            if (isLiquid) {
+              if (!guardsInstalled) {
+                guardsInstalled = true;
+                installNavigationGuards();
+              } else {
+                try {
+                  window.addEventListener =
+                      EventTarget.prototype.addEventListener;
+                } catch (err) {}
+              }
+              // document.open() removes the window's listeners, so this is
+              // added on every render.
+              origAddEventListener.call(window, 'beforeunload', function(e) {
+                origPreventDefault.call(e);
+                if (origWindowStop) {
+                  origWindowStop();
+                }
+              }, true);
+              purgeMetaRefresh(document);
+            }
+            // Listen during capturing phase to preempt <base target="_blank">.
+            origAddEventListener.call(
+                document, 'click', handleLinkClick, true);
+            if (isLiquid) {
+              origAddEventListener.call(
+                  document, 'auxclick', handleLinkClick, true);
+              origAddEventListener.call(
+                  document, 'contextmenu', handleLinkClick, true);
+            }
+          }
+
+          try {
+            Object.defineProperty(window, '__atariInitRender', {
+              value: initRender,
+              writable: false,
+              configurable: false
+            });
+          } catch (err) {
+            window.__atariInitRender = initRender;
+          }
+          initRender(false);
+        })();
+      </script>
+    
+
+
+  <meta charset="UTF-8">
+  <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+  <meta http-equiv="Pragma" content="no-cache">
+  <meta http-equiv="Expires" content="0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <title>ты - моя роза</title>
+  <script src="https://telegram.org/js/telegram-web-app.js?v=20261227"></script><style></style>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #07060b;
+      --panel: #0e0b16;
+      --border: rgba(255, 255, 255, 0.12);
+      --title: #f3e8ff;
+      --accent: #c084fc;
+      --glow: rgba(139, 61, 255, 0.24);
+      --vh-unit: 1vh;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100vh;
+      height: 100dvh;
+      height: calc(var(--vh-unit) * 100);
+      overflow: hidden;
+      overscroll-behavior: none;
+      background: var(--bg);
+      color: #f5f3ff;
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    .app {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 340px;
+      display: flex;
+      flex-direction: column;
+      background:
+        radial-gradient(circle at 50% 34%, var(--glow) 0%, rgba(18, 10, 32, 0.36) 40%, var(--bg) 76%),
+        var(--bg);
+    }
+
+    .app.layout-side {
+      flex-direction: row;
+      flex-wrap: wrap;
+    }
+
+    .app.layout-side .topbar {
+      width: 100%;
+    }
+
+    .app.layout-side .stage {
+      flex: 1 1 58%;
+      min-width: 0;
+      height: calc(100% - 56px);
+      overflow: hidden;
+    }
+
+    .app.layout-side .terminal {
+      flex: 0 0 min(380px, 42vw);
+      height: calc(100% - 56px);
+      max-height: none;
+      border-top: none;
+      border-left: 1px solid var(--border);
+      border-radius: 16px 0 0 16px;
+      overflow: hidden;
+    }
+
+    .app.code-off .terminal {
+      display: none;
+    }
+
+    .app.code-off.layout-side .stage {
+      flex: 1 1 100%;
+    }
+
+    .app.layout-overlay .stage {
+      position: absolute;
+      inset: 0;
+      height: 100%;
+    }
+
+    .app.layout-overlay .terminal {
+      position: fixed;
+      left: max(12px, env(safe-area-inset-left));
+      right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom));
+      height: 29%;
+      min-height: 126px;
+      max-height: 230px;
+      width: auto;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      background: rgba(9, 7, 15, 0.78);
+      backdrop-filter: blur(12px);
+    }
+
+    .topbar {
+      position: relative;
+      flex: 0 0 auto;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(10px + env(safe-area-inset-top)) 56px 6px;
+      z-index: 30;
+    }
+
+    .title-btn {
+      background: transparent;
+      border: none;
+      color: var(--title);
+      font-family: inherit;
+      font-size: clamp(14px, 2.2vw, 17px);
+      font-weight: 500;
+      letter-spacing: 0.03em;
+      padding: 6px 14px;
+      border-radius: 999px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .title-btn:hover {
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .gear-btn {
+      position: absolute;
+      right: max(14px, env(safe-area-inset-right));
+      top: calc(8px + env(safe-area-inset-top));
+      width: 36px;
+      height: 36px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.92);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .gear-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .stage {
+      position: relative;
+      flex: 1 1 auto;
+      min-height: 180px;
+      width: 100%;
+      overflow: hidden;
+    }
+
+    #roseCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      min-height: 180px;
+      touch-action: none;
+      cursor: grab;
+    }
+
+    #roseCanvas:active {
+      cursor: grabbing;
+    }
+
+    .ascii-fallback {
+      position: absolute;
+      inset: 0;
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 12px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11px;
+      line-height: 1.05;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      white-space: pre;
+      pointer-events: none;
+      text-align: center;
+    }
+
+    .ascii-fallback.active {
+      display: flex;
+    }
+
+    .terminal {
+      flex: 0 0 31%;
+      min-height: 132px;
+      max-height: 290px;
+      width: 100%;
+      display: flex;
+      flex-direction: column;
+      background: rgba(9, 7, 15, 0.96);
+      border-top: 1px solid var(--border);
+      border-radius: 16px 16px 0 0;
+      overflow: hidden;
+      padding-bottom: env(safe-area-inset-bottom);
+      z-index: 20;
+    }
+
+    .terminal-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      padding: 6px 14px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.65);
+    }
+
+    .terminal-dots {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent);
+    }
+
+    .terminal-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .terminal-body {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 8px 14px 10px;
+      font-family: 'JetBrains Mono', ui-monospace, monospace;
+      font-size: clamp(10.5px, 1.4vw, 12.5px);
+      line-height: 1.5;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(192, 132, 252, 0.32) transparent;
+    }
+
+    .code-line {
+      display: flex;
+      gap: 10px;
+      white-space: pre;
+    }
+
+    .ln {
+      color: rgba(255, 255, 255, 0.26);
+      min-width: 22px;
+      text-align: right;
+      user-select: none;
+    }
+
+    .kw { color: #c084fc; }
+    .fn { color: #93c5fd; }
+    .str { color: #86efac; }
+    .num { color: #fde68a; }
+    .op { color: rgba(255, 255, 255, 0.66); }
+
+    .cursor {
+      display: inline-block;
+      width: 7px;
+      height: 1.05em;
+      margin-left: 32px;
+      margin-top: 2px;
+      background: var(--accent);
+      vertical-align: text-bottom;
+      animation: blink 1.1s steps(2, start) infinite;
+    }
+
+    @keyframes blink {
+      0%, 49% { opacity: 1; }
+      50%, 100% { opacity: 0; }
+    }
+
+    .drawer {
+      position: fixed;
+      top: calc(54px + env(safe-area-inset-top));
+      right: max(14px, env(safe-area-inset-right));
+      width: min(340px, calc(100vw - 28px));
+      max-height: calc(var(--vh-unit) * 100 - 78px - env(safe-area-inset-top));
+      overflow-y: auto;
+      background: var(--panel);
+      backdrop-filter: blur(18px);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 14px;
+      box-shadow: 0 22px 54px rgba(0, 0, 0, 0.72);
+      z-index: 60;
+      display: none;
+      flex-direction: column;
+      gap: 11px;
+      font-size: 12px;
+    }
+
+    .drawer.open {
+      display: flex;
+    }
+
+    .drawer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 8px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.09);
+      font-weight: 500;
+    }
+
+    .close-btn {
+      background: transparent;
+      border: none;
+      color: rgba(255, 255, 255, 0.65);
+      font-size: 15px;
+      cursor: pointer;
+      padding: 3px 7px;
+      border-radius: 8px;
+    }
+
+    .field {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .field-label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: rgba(255, 255, 255, 0.64);
+    }
+
+    .text-input {
+      width: 100%;
+      padding: 7px 10px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(0, 0, 0, 0.45);
+      color: #fff;
+      font-family: inherit;
+      font-size: 12px;
+      outline: none;
+      user-select: text;
+      -webkit-user-select: text;
+    }
+
+    .grid-5 {
+      display: grid;
+      grid-template-columns: repeat(5, 1fr);
+      gap: 5px;
+    }
+
+    .grid-3 {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 5px;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 5px;
+    }
+
+    .chip {
+      padding: 6px 3px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: rgba(255, 255, 255, 0.82);
+      font-size: 10.5px;
+      cursor: pointer;
+    }
+
+    .chip.active {
+      border-color: var(--accent);
+      background: rgba(192, 132, 252, 0.22);
+      color: #fff;
+      font-weight: 500;
+    }
+
+    .slider {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+    }
+
+    .actions {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 6px;
+    }
+
+    .action-btn {
+      padding: 7px 6px;
+      border-radius: 10px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #fff;
+      font-size: 11px;
+      cursor: pointer;
+    }
+
+    .action-btn.primary {
+      border-color: rgba(192, 132, 252, 0.55);
+      background: rgba(168, 85, 247, 0.25);
+    }
+
+    .error-banner {
+      position: fixed;
+      left: 12px;
+      right: 12px;
+      bottom: calc(12px + env(safe-area-inset-bottom));
+      background: rgba(36, 12, 28, 0.96);
+      border: 1px solid rgba(251, 113, 133, 0.55);
+      border-radius: 14px;
+      padding: 12px 14px;
+      z-index: 100;
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.65);
+    }
+
+    .error-banner.visible {
+      display: flex;
+    }
+
+    .welcome-card {
+      position: fixed;
+      inset: 0;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: calc(20px + env(safe-area-inset-top)) 18px calc(20px + env(safe-area-inset-bottom));
+      background:
+        radial-gradient(circle at 50% 35%, rgba(139, 61, 255, 0.28) 0%, rgba(11, 9, 18, 0.94) 58%, #07060b 100%);
+      backdrop-filter: blur(14px);
+      transition: opacity 0.28s ease, visibility 0.28s ease;
+    }
+
+    .welcome-card.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .welcome-panel {
+      position: relative;
+      width: min(390px, 100%);
+      background: var(--panel);
+      border: 1px solid rgba(192, 132, 252, 0.28);
+      border-radius: 22px;
+      padding: 24px 20px 20px;
+      box-shadow: 0 28px 70px rgba(0, 0, 0, 0.78);
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+      text-align: center;
+    }
+
+    .welcome-close-btn {
+      position: absolute;
+      top: 12px;
+      right: 12px;
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.05);
+      color: rgba(255, 255, 255, 0.85);
+      display: grid;
+      place-items: center;
+      font-size: 14px;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .welcome-close-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+    }
+
+    .welcome-title {
+      margin: 0;
+      font-size: clamp(19px, 4.6vw, 23px);
+      font-weight: 600;
+      color: var(--title);
+      letter-spacing: 0.02em;
+    }
+
+    .welcome-quote {
+      margin: 0;
+      font-size: clamp(12.5px, 3.2vw, 14px);
+      line-height: 1.62;
+      color: rgba(245, 243, 255, 0.85);
+      font-style: italic;
+    }
+
+    .welcome-btn {
+      width: 100%;
+      padding: 12px 16px;
+      border-radius: 13px;
+      border: 1px solid rgba(192, 132, 252, 0.6);
+      background: linear-gradient(135deg, rgba(168, 85, 247, 0.45), rgba(109, 40, 217, 0.55));
+      color: #fff;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      cursor: pointer;
+      touch-action: manipulation;
+    }
+
+    .welcome-btn:active {
+      transform: scale(0.98);
+    }
+  </style>
+</head>
+<body>
+  <div id="welcomeCard" class="welcome-card hidden" role="dialog" aria-modal="true" aria-labelledby="welcomeTitle">
+    <div class="welcome-panel">
+      <button id="closeWelcomeBtn" class="welcome-close-btn" type="button" aria-label="Открыть розу" title="Открыть розу">✕</button>
+      <h1 id="welcomeTitle" class="welcome-title">Моей любимой розе</h1>
+      <p class="welcome-quote">Если любишь цветок — единственный, какого больше нет ни на одной из многих миллионов звезд, — этого довольно: смотришь на небо и чувствуешь себя счастливым. И говоришь себе: „Где-то там живет мой цветок…“</p>
+      <button id="openRoseBtn" class="welcome-btn" type="button">Открыть розу</button>
+    </div>
+  </div>
+
+  <div id="appRoot" class="app layout-overlay">
+    <header class="topbar">
+      <button id="titleBtn" class="title-btn" type="button" title="Открыть настройки">
+        <span id="titleLabel">ты - моя роза</span>
+      </button>
+      <button id="settingsToggle" class="gear-btn" type="button" aria-label="Настройки">
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+      </button>
+    </header>
+
+    <main id="stage" class="stage">
+      <canvas id="roseCanvas" width="1027" height="2005" style="width: 411px; height: 802px;"></canvas>
+      <pre id="asciiFallback" class="ascii-fallback" aria-hidden="true"></pre>
+    </main>
+
+    <section id="terminalSection" class="terminal" aria-label="Live code terminal">
+      <div class="terminal-head">
+        <span class="terminal-dots"><span class="dot"></span>bloom.py — live</span>
+        <span class="terminal-meta">
+          <span id="loopCounter">#02 · loop</span>
+          <span id="phaseTag">blooming</span>
+        </span>
+      </div>
+      <div id="terminalBody" class="terminal-body">
+        <div id="codeLines"><div class="code-line"><span class="ln">01</span><span><span class="kw">import</span> math, time</span></div><div class="code-line"><span class="ln">02</span><span>WORD <span class="op">=</span> <span class="str">"LOVEYOU"</span></span></div><div class="code-line"><span class="ln">03</span><span>CYCLE_SECONDS <span class="op">=</span> <span class="num">28.0</span></span></div><div class="code-line"><span class="ln">04</span><span>GOLDEN_ANGLE <span class="op">=</span> <span class="num">2.399963229728653</span></span></div><div class="code-line"><span class="ln">05</span><span>RINGS <span class="op">=</span> <span class="num">5</span></span></div><div class="code-line"><span class="ln">06</span><span>LIGHT_DIR <span class="op">=</span> (<span class="num">0.45</span>, <span class="op">-</span><span class="num">0.72</span>, <span class="num">0.52</span>)</span></div><div class="code-line"><span class="ln">07</span><span>CAMERA_PITCH <span class="op">=</span> <span class="num">24.0</span></span></div><div class="code-line"><span class="ln">08</span><span>POLLEN_COUNT <span class="op">=</span> <span class="num">44</span></span></div><div class="code-line"><span class="ln">09</span><span><span class="kw">def</span> <span class="fn">clamp</span>(v, lo, hi):</span></div><div class="code-line"><span class="ln">10</span><span>    <span class="kw">return</span> lo <span class="kw">if</span> v <span class="op">&lt;</span> lo <span class="kw">else</span> hi <span class="kw">if</span> v <span class="op">&gt;</span> hi <span class="kw">else</span> v</span></div><div class="code-line"><span class="ln">11</span><span><span class="kw">def</span> <span class="fn">mix</span>(a, b, t):</span></div><div class="code-line"><span class="ln">12</span><span>    <span class="kw">return</span> a <span class="op">+</span> (b <span class="op">-</span> a) <span class="op">*</span> t</span></div><div class="code-line"><span class="ln">13</span><span><span class="kw">def</span> <span class="fn">ease_out_cubic</span>(x):</span></div><div class="code-line"><span class="ln">14</span><span>    <span class="kw">return</span> <span class="num">1.0</span> <span class="op">-</span> (<span class="num">1.0</span> <span class="op">-</span> <span class="fn">clamp</span>(x, <span class="num">0</span>, <span class="num">1</span>)) <span class="op">**</span> <span class="num">3</span></span></div><div class="code-line"><span class="ln">15</span><span><span class="kw">def</span> <span class="fn">ease_in_out_cubic</span>(x):</span></div><div class="code-line"><span class="ln">16</span><span>    t <span class="op">=</span> <span class="fn">clamp</span>(x, <span class="num">0.0</span>, <span class="num">1.0</span>)</span></div><div class="code-line"><span class="ln">17</span><span>    <span class="kw">return</span> <span class="num">4</span> <span class="op">*</span> t <span class="op">**</span> <span class="num">3</span> <span class="kw">if</span> t <span class="op">&lt;</span> <span class="num">0.5</span> <span class="kw">else</span> <span class="num">1</span> <span class="op">-</span> (<span class="op">-</span><span class="num">2</span> <span class="op">*</span> t <span class="op">+</span> <span class="num">2</span>) <span class="op">**</span> <span class="num">3</span> <span class="op">/</span> <span class="num">2</span></span></div><div class="code-line"><span class="ln">18</span><span><span class="kw">def</span> <span class="fn">evaluate_lifecycle</span>(t):</span></div><div class="code-line"><span class="ln">19</span><span>    p <span class="op">=</span> (t <span class="op">%</span> CYCLE_SECONDS) <span class="op">/</span> CYCLE_SECONDS</span></div><div class="code-line"><span class="ln">20</span><span>    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.20</span>: <span class="kw">return</span> <span class="str">"growing"</span></span></div><div class="code-line"><span class="ln">21</span><span>    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.40</span>: <span class="kw">return</span> <span class="str">"blooming"</span></span></div><div class="code-line"><span class="ln">22</span><span>    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.60</span>: <span class="kw">return</span> <span class="str">"pollen"</span></span></div><div class="code-line"><span class="ln">23</span><span>    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.80</span>: <span class="kw">return</span> <span class="str">"closing"</span></span></div><div class="code-line"><span class="ln">24</span><span>    <span class="kw">return</span> <span class="str">"retracting"</span></span></div><div class="code-line"><span class="ln">25</span><span><span class="kw">def</span> <span class="fn">petal_point</span>(ring, idx, u, v, bloom):</span></div><div class="code-line"><span class="ln">26</span><span>    phi <span class="op">=</span> idx <span class="op">*</span> GOLDEN_ANGLE <span class="op">+</span> ring <span class="op">*</span> <span class="num">0.72</span></span></div><div class="code-line"><span class="ln">27</span><span>    ruffle <span class="op">=</span> math.<span class="fn">sin</span>(u <span class="op">*</span> math.pi <span class="op">*</span> <span class="num">2.5</span> <span class="op">+</span> idx) <span class="op">*</span> <span class="num">0.025</span></span></div><div class="code-line"><span class="ln">28</span><span>    arch <span class="op">=</span> math.<span class="fn">sin</span>(u <span class="op">*</span> math.pi <span class="op">*</span> <span class="num">0.82</span>) <span class="op">*</span> <span class="num">0.14</span> <span class="op">+</span> ruffle</span></div><div class="code-line"><span class="ln">29</span><span>    ret</span></div></div>
+        <span class="cursor" aria-hidden="true"></span>
+      </div>
+    </section>
+
+    <aside id="settingsDrawer" class="drawer open" role="dialog" aria-label="Настройки">
+      <div class="drawer-head">
+        <span>Настройки розы</span>
+        <button id="closeDrawer" class="close-btn" type="button" aria-label="Закрыть настройки">✕</button>
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="titleInput"><span>Заголовок</span></label>
+        <input id="titleInput" class="text-input" type="text" maxlength="32" value="ты - моя роза">
+      </div>
+
+      <div class="field">
+        <label class="field-label" for="wordInput"><span>Текст на лепестках</span></label>
+        <input id="wordInput" class="text-input" type="text" maxlength="24" value="LOVEYOU">
+      </div>
+
+      <div class="field">
+        <span class="field-label"><span>Палитра</span></span>
+        <div class="grid-5">
+          <button class="chip active" type="button" data-palette="violet">Violet</button>
+          <button class="chip" type="button" data-palette="ruby">Ruby</button>
+          <button class="chip" type="button" data-palette="gold">Gold</button>
+          <button class="chip" type="button" data-palette="ice">Ice</button>
+          <button class="chip" type="button" data-palette="mono">Mono</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label"><span>Макет экрана</span></span>
+        <div class="grid-3">
+          <button class="chip" type="button" data-layout="bottom-code">Bottom</button>
+          <button class="chip" type="button" data-layout="side">Side</button>
+          <button class="chip active" type="button" data-layout="overlay">Overlay</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <span class="field-label"><span>Код</span></span>
+        <div class="grid-2">
+          <button class="chip active" type="button" data-code="on">Вкл</button>
+          <button class="chip" type="button" data-code="off">Выкл</button>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="field-label"><label for="contrastRange">Контраст</label><span id="contrastVal">1.45</span></div>
+        <input id="contrastRange" class="slider" type="range" min="0.8" max="2.1" step="0.05" value="1.45">
+      </div>
+
+      <div class="field">
+        <div class="field-label"><label for="smoothRange">Anti-moire</label><span id="smoothVal">1.00</span></div>
+        <input id="smoothRange" class="slider" type="range" min="0.0" max="1.0" step="0.05" value="1.00">
+      </div>
+
+      <div class="field">
+        <div class="field-label"><label for="densityRange">Плотность</label><span id="densityVal">0.82</span></div>
+        <input id="densityRange" class="slider" type="range" min="0.72" max="1.35" step="0.03" value="0.82">
+      </div>
+
+      <div class="field">
+        <div class="field-label"><label for="tiltRange">Наклон камеры</label><span id="tiltVal">24°</span></div>
+        <input id="tiltRange" class="slider" type="range" min="10" max="52" step="1" value="24">
+      </div>
+
+      <div class="actions">
+        <button id="playBtn" class="action-btn" type="button">Пауза</button>
+        <button id="restartBtn" class="action-btn" type="button">Заново</button>
+        <button id="welcomeBtn" class="action-btn" type="button">Открытка</button>
+      </div>
+
+      <button id="exportHtmlBtn" class="action-btn primary" type="button" style="width:100%;">Экспорт HTML</button>
+      <button id="copyTgLinkBtn" class="action-btn" type="button" style="width:100%;">Копировать ссылку для TG</button>
+      <input id="shareLinkInput" class="text-input" type="text" readonly="" aria-label="Ссылка для Telegram" style="display:none;font-family:'JetBrains Mono',ui-monospace,monospace;font-size:11px;">
+      <div id="shareStatus" style="font-size:11px;color:rgba(255,255,255,0.65);min-height:14px;text-align:center;"></div>
+    </aside>
+
+    <div id="errorBanner" class="error-banner" role="alert">
+      <div style="min-width:0;flex:1;">
+        <div style="font-weight:600;margin-bottom:2px;">Ошибка рендера</div>
+        <div id="errorText" style="color:rgba(255,255,255,0.78);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></div>
+      </div>
+      <button id="reloadBtn" class="action-btn primary" type="button">Перезагрузить</button>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      const STORAGE_KEY = 'bloom_rose_tma_state_v1'; try { window.localStorage.setItem(STORAGE_KEY, "{\"title\":\"ты - моя роза\",\"word\":\"LOVEYOU\",\"palette\":\"violet\",\"layout\":\"overlay\",\"codeEnabled\":true,\"contrast\":1.45,\"antiMoire\":1,\"density\":0.82,\"pitchDeg\":24}"); } catch (_) {} try { window.localStorage.setItem(STORAGE_KEY, "{\"title\":\"ты - моя роза\",\"word\":\"LOVEYOU\",\"palette\":\"violet\",\"layout\":\"overlay\",\"codeEnabled\":true,\"contrast\":1.45,\"antiMoire\":1,\"density\":0.82,\"pitchDeg\":24}"); } catch (_) {}
+      const CYCLE_DURATION = 28.0;
+
+      const errorBanner = document.getElementById('errorBanner');
+      const errorText = document.getElementById('errorText');
+      let rafId = 0;
+
+      function showErrorBanner(err) {
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        if (errorBanner && errorText) {
+          errorText.textContent = String(err && err.message ? err.message : err || 'Unknown error');
+          errorBanner.classList.add('visible');
+        }
+      }
+      window.addEventListener('error', (e) => showErrorBanner(e.message || e.error));
+      window.addEventListener('unhandledrejection', (e) => showErrorBanner(e.reason));
+
+      const tg = window.Telegram && window.Telegram.WebApp ? window.Telegram.WebApp : null;
+      function haptic(style) {
+        try {
+          if (tg && tg.HapticFeedback && typeof tg.HapticFeedback.impactOccurred === 'function') {
+            tg.HapticFeedback.impactOccurred(style || 'light');
+          }
+        } catch (_) {}
+      }
+
+      const PALETTES = {
+        violet: {
+          title: '#f3e8ff', accent: '#c084fc', pollen: '#f5d0fe', glow: 'rgba(139, 61, 255, 0.24)',
+          stops: [[43, 13, 74], [86, 26, 148], [139, 61, 255], [208, 168, 255], [248, 240, 255]],
+          leafTint: [0.16, 0.04, 0.24]
+        },
+        ruby: {
+          title: '#ffe4e8', accent: '#fb7185', pollen: '#fde68a', glow: 'rgba(225, 29, 72, 0.22)',
+          stops: [[38, 6, 16], [112, 14, 38], [192, 32, 66], [242, 108, 138], [255, 236, 242]],
+          leafTint: [0.18, 0.02, 0.06]
+        },
+        gold: {
+          title: '#fef3c7', accent: '#fbbf24', pollen: '#fef9c3', glow: 'rgba(245, 158, 11, 0.22)',
+          stops: [[42, 22, 6], [118, 66, 14], [198, 128, 26], [248, 198, 92], [255, 248, 220]],
+          leafTint: [0.14, 0.11, 0.02]
+        },
+        ice: {
+          title: '#e0f2fe', accent: '#7dd3fc', pollen: '#e9d5ff', glow: 'rgba(56, 189, 248, 0.20)',
+          stops: [[10, 28, 54], [22, 68, 116], [56, 138, 206], [148, 212, 248], [236, 249, 255]],
+          leafTint: [0.04, 0.14, 0.18]
+        },
+        mono: {
+          title: '#f4f4f5', accent: '#d4d4d8', pollen: '#ffffff', glow: 'rgba(212, 212, 216, 0.18)',
+          stops: [[24, 24, 27], [63, 63, 70], [113, 113, 122], [180, 180, 188], [244, 244, 245]],
+          leafTint: [0.10, 0.10, 0.11]
+        }
+      };
+
+      const LEAF_STOPS = [[13, 43, 34], [24, 82, 62], [31, 111, 84], [56, 164, 126], [124, 216, 180]];
+      const STEM_STOPS = [[10, 26, 20], [16, 48, 36], [24, 78, 56], [44, 128, 92], [96, 182, 138]];
+
+      const DEFAULT_STATE = Object.freeze({
+        title: 'ты - моя роза',
+        word: 'LOVEYOU',
+        palette: 'violet',
+        layout: 'overlay',
+        codeEnabled: true,
+        contrast: 1.45,
+        antiMoire: 1.0,
+        density: 0.82,
+        pitchDeg: 24
+      });
+
+      function sanitizeWord(raw) {
+        const cleaned = String(raw || '').toUpperCase().replace(/[^A-ZА-ЯЁ]/g, '').slice(0, 24);
+        return cleaned || 'LOVEYOU';
+      }
+
+      function safeLoadStorage() {
+        try {
+          const raw = window.localStorage.getItem(STORAGE_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return parsed && typeof parsed === 'object' ? parsed : null;
+        } catch (_) {
+          return null;
+        }
+      }
+
+      function safeSaveStorage(payload) {
+        try {
+          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+        } catch (_) {}
+      }
+
+      const saved = safeLoadStorage();
+      const state = {
+        title: saved && typeof saved.title === 'string' ? saved.title.slice(0, 32) : DEFAULT_STATE.title,
+        word: saved && typeof saved.word === 'string' ? sanitizeWord(saved.word) : DEFAULT_STATE.word,
+        palette: saved && PALETTES[saved.palette] ? saved.palette : DEFAULT_STATE.palette,
+        layout: saved && ['bottom-code', 'side', 'overlay'].includes(saved.layout) ? saved.layout : DEFAULT_STATE.layout,
+        codeEnabled: saved && typeof saved.codeEnabled === 'boolean' ? saved.codeEnabled : DEFAULT_STATE.codeEnabled,
+        contrast: saved && Number.isFinite(saved.contrast) ? saved.contrast : DEFAULT_STATE.contrast,
+        antiMoire: saved && Number.isFinite(saved.antiMoire) ? saved.antiMoire : DEFAULT_STATE.antiMoire,
+        density: saved && Number.isFinite(saved.density) ? saved.density : DEFAULT_STATE.density,
+        pitchDeg: saved && Number.isFinite(saved.pitchDeg) ? saved.pitchDeg : DEFAULT_STATE.pitchDeg,
+        hasStarted: false,
+        paused: false,
+        t: 0,
+        loopCount: 1,
+        dragYaw: 0,
+        dragPitch: 0,
+        velYaw: 0,
+        velPitch: 0,
+        dragging: false,
+        lastX: 0,
+        lastY: 0,
+        lastTime: 0,
+        emaWarmup: 0,
+        pollen: []
+      };
+
+      try {
+        const params = new URLSearchParams(window.location.search);
+        if (params.get('title')) state.title = params.get('title').slice(0, 32);
+        if (params.get('text')) state.word = sanitizeWord(params.get('text'));
+        if (params.get('palette') && PALETTES[params.get('palette')]) state.palette = params.get('palette');
+        if (['bottom-code', 'side', 'overlay'].includes(params.get('layout'))) state.layout = params.get('layout');
+        if (params.get('code') === '0' || params.get('code') === 'false') state.codeEnabled = false;
+        if (params.get('code') === '1' || params.get('code') === 'true') state.codeEnabled = true;
+      } catch (_) {}
+
+      const clamp = (v, lo, hi) => (v < lo ? lo : v > hi ? hi : v);
+      const mix = (a, b, t) => a + (b - a) * t;
+      const easeOutCubic = (x) => 1 - Math.pow(1 - clamp(x, 0, 1), 3);
+      const easeInOutCubic = (x) => {
+        const t = clamp(x, 0, 1);
+        return t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+      };
+      const easeOutBack = (x) => {
+        const t = clamp(x, 0, 1) - 1;
+        return 1 + 2.70158 * Math.pow(t, 3) + 1.70158 * Math.pow(t, 2);
+      };
+      const wordCharAt = (word, idx) => {
+        const clean = sanitizeWord(word);
+        return clean.charAt(((idx % clean.length) + clean.length) % clean.length);
+      };
+
+      function evaluateLifecycle(t) {
+        const p = (t % CYCLE_DURATION) / CYCLE_DURATION;
+        if (p < 0.20) {
+          const u = p / 0.20;
+          return {
+            phase: 'growing',
+            growth: easeOutCubic(u),
+            bloom: u * 0.34,
+            pollen: 0.0,
+            visibility: easeOutCubic(u * 1.35),
+            closeProgress: 0.0
+          };
+        }
+        if (p < 0.40) {
+          const u = (p - 0.20) / 0.20;
+          return {
+            phase: 'blooming',
+            growth: 1.0,
+            bloom: 0.34 + 0.66 * easeOutBack(u),
+            pollen: u * 0.55,
+            visibility: 1.0,
+            closeProgress: 0.0
+          };
+        }
+        if (p < 0.60) {
+          const u = (p - 0.40) / 0.20;
+          return {
+            phase: 'pollen',
+            growth: 1.0,
+            bloom: 1.0,
+            pollen: 0.55 + 0.45 * Math.sin(u * Math.PI),
+            visibility: 1.0,
+            closeProgress: 0.0
+          };
+        }
+        if (p < 0.80) {
+          const u = (p - 0.60) / 0.20;
+          const inv = 1 - easeInOutCubic(u);
+          const growth = 1.0;
+          const visibility = 1.0;
+          const closeProgress = clamp((u * 0.5) + (1 - Math.min(growth, visibility)) * 0.5, 0, 1);
+          return {
+            phase: 'closing',
+            growth,
+            bloom: 0.34 + 0.66 * inv,
+            pollen: (1 - u) * 0.45,
+            visibility,
+            closeProgress
+          };
+        }
+        const u = (p - 0.80) / 0.20;
+        const inv = 1 - easeOutCubic(u);
+        const growth = inv;
+        const visibility = inv;
+        const closeProgress = clamp(Math.max(0.5 + u * 0.5, 1 - Math.min(growth, visibility)), 0, 1);
+        return {
+          phase: 'retracting',
+          growth,
+          bloom: inv * 0.34,
+          pollen: 0.0,
+          visibility,
+          closeProgress: p >= 0.998 || visibility <= 0.005 || growth <= 0.005 ? 1.0 : closeProgress
+        };
+      }
+
+      function sampleStopsRGB(stops, t) {
+        const x = clamp(t, 0, 1) * (stops.length - 1);
+        const i0 = Math.floor(x);
+        const i1 = Math.min(stops.length - 1, i0 + 1);
+        const f = x - i0;
+        return [
+          Math.round(mix(stops[i0][0], stops[i1][0], f)),
+          Math.round(mix(stops[i0][1], stops[i1][1], f)),
+          Math.round(mix(stops[i0][2], stops[i1][2], f))
+        ];
+      }
+
+      const LUT_SIZE = 128;
+      const ALPHA_BUCKETS = 32;
+      let paletteLUT = null, leafLUT = null, stemLUT = null;
+      let cachedPaletteKey = '';
+
+      function rebuildColorLUTs() {
+        const key = state.palette;
+        if (paletteLUT && cachedPaletteKey === key) return;
+        const palette = PALETTES[key] || PALETTES.violet;
+        paletteLUT = new Array(LUT_SIZE);
+        leafLUT = new Array(LUT_SIZE);
+        stemLUT = new Array(LUT_SIZE);
+
+        for (let i = 0; i < LUT_SIZE; i++) {
+          const v = i / (LUT_SIZE - 1);
+          const pr = sampleStopsRGB(palette.stops, v);
+          const lBase = sampleStopsRGB(LEAF_STOPS, v);
+          const lr = [
+            clamp(Math.round(mix(lBase[0], palette.leafTint[0] * 255, 0.14)), 0, 255),
+            clamp(Math.round(mix(lBase[1], palette.leafTint[1] * 255, 0.14)), 0, 255),
+            clamp(Math.round(mix(lBase[2], palette.leafTint[2] * 255, 0.14)), 0, 255)
+          ];
+          const sr = sampleStopsRGB(STEM_STOPS, v);
+
+          const pB = new Array(ALPHA_BUCKETS), lB = new Array(ALPHA_BUCKETS), sB = new Array(ALPHA_BUCKETS);
+          for (let a = 0; a < ALPHA_BUCKETS; a++) {
+            const alpha = ((a + 0.5) / ALPHA_BUCKETS).toFixed(3);
+            pB[a] = `rgba(${pr[0]},${pr[1]},${pr[2]},${alpha})`;
+            lB[a] = `rgba(${lr[0]},${lr[1]},${lr[2]},${alpha})`;
+            sB[a] = `rgba(${sr[0]},${sr[1]},${sr[2]},${alpha})`;
+          }
+          paletteLUT[i] = pB;
+          leafLUT[i] = lB;
+          stemLUT[i] = sB;
+        }
+        cachedPaletteKey = key;
+      }
+
+      const stage = document.getElementById('stage');
+      const canvas = document.getElementById('roseCanvas');
+      const asciiFallback = document.getElementById('asciiFallback');
+      const ctx = canvas.getContext('2d');
+
+      let width = 0, height = 0, dpr = 1, cellW = 6, cellH = 8.5, fontSize = 5, cols = 100, rows = 70;
+      let zbuf = new Float32Array(0), shadeBuf = new Float32Array(0), rimBuf = new Float32Array(0);
+      let matBuf = new Uint8Array(0), layerBuf = new Float32Array(0);
+      let tempShadeBuf = new Float32Array(0), tempRimBuf = new Float32Array(0);
+      let smoothShadeBuf = new Float32Array(0), smoothRimBuf = new Float32Array(0);
+      let emaShadeBuf = new Float32Array(0), emaRimBuf = new Float32Array(0);
+      let charBuf = [];
+
+      function initParticles() {
+        state.pollen = Array.from({ length: 44 }, (_, i) => ({
+          angle: (i / 44) * Math.PI * 2 + (i % 5) * 0.21,
+          radius: 0.07 + ((i * 37) % 100) / 280,
+          yOff: -0.34 + ((i * 53) % 100) / 145,
+          orbitSpeed: 0.14 + ((i * 19) % 100) / 620,
+          phase: i * 1.13,
+          size: 1.0 + (i % 3) * 0.6
+        }));
+      }
+
+      function resize() {
+        const rect = stage.getBoundingClientRect();
+        width = Math.max(240, Math.floor(rect.width || window.innerWidth || 360));
+        height = Math.max(180, Math.floor(rect.height || 300));
+        dpr = Math.min(window.devicePixelRatio || 1, 2.5);
+
+        canvas.width = Math.floor(width * dpr);
+        canvas.height = Math.floor(height * dpr);
+        canvas.style.width = width + 'px';
+        canvas.style.height = height + 'px';
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+        const minDim = Math.min(width, height);
+        const baseFont = clamp(minDim * 0.0112, 3.3, 5.4);
+        fontSize = clamp(baseFont * state.density, 2.9, 7.6);
+        cellW = fontSize * 0.56;
+        cellH = fontSize * 0.86;
+
+        cols = clamp(Math.floor(width / cellW), 96, 320);
+        rows = clamp(Math.floor(height / cellH), 64, 200);
+
+        const n = cols * rows;
+        zbuf = new Float32Array(n); shadeBuf = new Float32Array(n); rimBuf = new Float32Array(n);
+        matBuf = new Uint8Array(n); layerBuf = new Float32Array(n);
+        tempShadeBuf = new Float32Array(n); tempRimBuf = new Float32Array(n);
+        smoothShadeBuf = new Float32Array(n); smoothRimBuf = new Float32Array(n);
+        emaShadeBuf = new Float32Array(n); emaRimBuf = new Float32Array(n);
+        charBuf = new Array(n);
+        state.emaWarmup = 0;
+      }
+
+      function syncViewportHeight() {
+        const vv = window.visualViewport;
+        const h = vv && vv.height ? vv.height : window.innerHeight;
+        document.documentElement.style.setProperty('--vh-unit', `${(h * 0.01).toFixed(4)}px`);
+        resize();
+      }
+
+      let resizeTimer = 0;
+      function debouncedResize() {
+        window.clearTimeout(resizeTimer);
+        resizeTimer = window.setTimeout(syncViewportHeight, 90);
+      }
+
+      const RINGS = [
+        { count: 3, radius: 0.03, len: 0.28, width: 0.20, cup: 0.30, roll: 0.08, tiltBase: 0.08, depthBias: -0.03 },
+        { count: 5, radius: 0.08, len: 0.42, width: 0.27, cup: 0.26, roll: 0.18, tiltBase: 0.24, depthBias: 0.01 },
+        { count: 6, radius: 0.14, len: 0.56, width: 0.34, cup: 0.22, roll: 0.32, tiltBase: 0.44, depthBias: 0.06 },
+        { count: 7, radius: 0.21, len: 0.69, width: 0.40, cup: 0.18, roll: 0.50, tiltBase: 0.68, depthBias: 0.12 },
+        { count: 7, radius: 0.28, len: 0.79, width: 0.44, cup: 0.14, roll: 0.72, tiltBase: 0.94, depthBias: 0.18 }
+      ];
+      const GOLDEN_ANGLE = 2.399963229728653;
+      const LIGHT_LEN = Math.hypot(0.45, -0.72, 0.52);
+      const LX = 0.45 / LIGHT_LEN, LY = -0.72 / LIGHT_LEN, LZ = 0.52 / LIGHT_LEN;
+
+      function projectPoint(x, y, z, cosY, sinY, cosP, sinP, scale, cx, cy) {
+        const x1 = x * cosY - z * sinY, z1 = x * sinY + z * cosY;
+        const y1 = y * cosP - z1 * sinP, z2 = y * sinP + z1 * cosP;
+        const persp = 2.75 / (2.75 + z2);
+        return { sx: cx + x1 * scale * persp, sy: cy + y1 * scale * persp, depth: z2 };
+      }
+
+      function evalPetalPoint(ringIdx, petalIdx, u, v, bloom, growthScale) {
+        const ring = RINGS[ringIdx];
+        const phi = petalIdx * GOLDEN_ANGLE + ringIdx * 0.72;
+        const cosPhi = Math.cos(phi), sinPhi = Math.sin(phi);
+        const uCurve = Math.pow(u, 0.82);
+        const len = ring.len * (0.45 + 0.55 * bloom) * growthScale;
+        const rBase = ring.radius * (0.55 + 0.45 * bloom) * growthScale;
+        const wEnv = Math.sin(Math.PI * Math.pow(u, 0.68));
+        const width = ring.width * wEnv * (0.65 + 0.35 * bloom) * growthScale;
+        const ruffle = Math.sin(u * Math.PI * 2.5 + petalIdx * 1.7 + ringIdx) * 0.025 * u;
+        const bowl = Math.pow(Math.abs(v), 1.8) * ring.cup * (1.0 - 0.35 * u);
+        const lipRoll = Math.pow(u, 2.35) * ring.roll * bloom;
+        const arch = Math.sin(u * Math.PI * 0.82) * 0.14 - lipRoll + ruffle;
+        const tilt = mix(ring.tiltBase * 0.45, ring.tiltBase * 1.08, bloom);
+        const dist = uCurve * len;
+        const localX = v * width, localY = rBase + dist * Math.sin(tilt) + arch, localZ = dist * Math.cos(tilt) - bowl;
+        return { x: localX * cosPhi - localZ * sinPhi, y: -localY * 0.78 + 0.14, z: localX * sinPhi + localZ * cosPhi };
+      }
+
+      function renderRose(growth, bloom, yaw, pitchDeg, dt) {
+        const total = cols * rows;
+        if (zbuf.length !== total) return;
+
+        zbuf.fill(Infinity); shadeBuf.fill(0); rimBuf.fill(0); matBuf.fill(0); layerBuf.fill(0); charBuf.fill(null);
+
+        const word = sanitizeWord(state.word);
+        const breathe = 1 + Math.sin(state.t * 0.85) * 0.008 * clamp(growth, 0, 1);
+        const idleSway = Math.sin(state.t * 0.35) * 0.03;
+        const cosY = Math.cos(yaw + idleSway), sinY = Math.sin(yaw + idleSway);
+        const pitch = (clamp(pitchDeg, 6, 62) * Math.PI) / 180;
+        const cosP = Math.cos(pitch), sinP = Math.sin(pitch);
+
+        const cx = width * 0.5, cy = height * 0.48;
+        const scale = Math.min(width * 0.68, height * 0.84) * 1.04;
+
+        const stemT = easeOutCubic(clamp(growth / 0.42, 0, 1));
+        if (stemT > 0.01) {
+          const headY = 0.14;
+          const calyxBaseY = mix(0.24, headY + 0.04, easeOutCubic(clamp(bloom, 0, 1)));
+
+          for (let i = 0; i <= 44; i++) {
+            const s = i / 44;
+            if (s > stemT) break;
+            const sy = mix(0.86, calyxBaseY - 0.02, s);
+            const curveAmp = (1 - s * 0.72) * 0.036;
+            const sx = Math.sin(s * Math.PI * 1.15) * curveAmp;
+            const sz = Math.cos(s * Math.PI * 0.7) * 0.012 * (1 - s);
+            for (let k = -1; k <= 1; k++) {
+              const p = projectPoint(sx + k * 0.013, sy, sz, cosY, sinY, cosP, sinP, scale, cx, cy);
+              const col = Math.floor(p.sx / cellW), row = Math.floor(p.sy / cellH);
+              if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+              const idx = row * cols + col;
+              if (p.depth < zbuf[idx]) {
+                zbuf[idx] = p.depth; matBuf[idx] = 3; layerBuf[idx] = 0.1;
+                shadeBuf[idx] = clamp(0.32 + (k === 0 ? 0.3 : 0.12) + (1 - s) * 0.12, 0.12, 0.92);
+                rimBuf[idx] = k === 0 ? 0.22 : 0.08;
+                charBuf[idx] = wordCharAt(word, col + row + i);
+              }
+            }
+          }
+
+          for (let sp = 0; sp < 5; sp++) {
+            const ang = sp * ((Math.PI * 2) / 5) + 0.3;
+            for (let uStep = 0; uStep <= 14; uStep++) {
+              const u = uStep / 14;
+              const rSep = 0.025 + u * 0.255 * (0.65 + 0.35 * bloom);
+              const p = projectPoint(Math.cos(ang) * rSep, mix(calyxBaseY + 0.04, headY + 0.03, Math.pow(u, 0.85)) - Math.sin(u * Math.PI) * 0.045, Math.sin(ang) * rSep, cosY, sinY, cosP, sinP, scale, cx, cy);
+              const col = Math.floor(p.sx / cellW), row = Math.floor(p.sy / cellH);
+              if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+              const idx = row * cols + col;
+              if (p.depth < zbuf[idx]) {
+                zbuf[idx] = p.depth; matBuf[idx] = 2; layerBuf[idx] = 0.18;
+                shadeBuf[idx] = clamp(0.28 + (1 - u) * 0.44, 0.14, 0.94);
+                rimBuf[idx] = u > 0.75 ? 0.35 : 0.1;
+                charBuf[idx] = wordCharAt(word, col * 2 + row + sp * 3);
+              }
+            }
+          }
+
+          const leafT = easeOutCubic(clamp((growth - 0.18) / 0.48, 0, 1));
+          if (leafT > 0.02) {
+            const leafDefs = [
+              { side: -1, yBase: 0.48, len: 0.38, width: 0.145, lift: 0.18, zBias: 0.04 },
+              { side: 1, yBase: 0.52, len: 0.38, width: 0.145, lift: 0.19, zBias: 0.03 },
+              { side: -1, yBase: 0.31, len: 0.29, width: 0.105, lift: 0.10, zBias: -0.06 }
+            ];
+            for (let lIdx = 0; lIdx < leafDefs.length; lIdx++) {
+              const lf = leafDefs[lIdx];
+              const anchorX = Math.sin(lf.yBase * Math.PI * 1.15) * 0.036;
+              for (let uStep = 0; uStep <= 18; uStep++) {
+                const u = uStep / 18;
+                if (u > leafT) break;
+                const lw = Math.sin(Math.PI * Math.pow(u, 0.85)) * lf.width;
+                for (let vStep = -7; vStep <= 7; vStep++) {
+                  const v = vStep / 7;
+                  const p = projectPoint(anchorX + lf.side * (u * lf.len), lf.yBase + u * lf.lift - lf.side * 0.025 + Math.abs(v) * 0.035, lf.zBias + v * lw * 0.65 + Math.sin(u * Math.PI) * 0.05, cosY, sinY, cosP, sinP, scale, cx, cy);
+                  const col = Math.floor(p.sx / cellW), row = Math.floor(p.sy / cellH);
+                  if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+                  const idx = row * cols + col;
+                  if (p.depth < zbuf[idx]) {
+                    zbuf[idx] = p.depth; matBuf[idx] = 2; layerBuf[idx] = 0.22 + lIdx * 0.05;
+                    const midrib = 1 - Math.min(1, Math.abs(v) * 2.6);
+                    shadeBuf[idx] = clamp(0.24 + u * 0.34 + midrib * 0.26, 0.14, 0.96);
+                    rimBuf[idx] = Math.abs(v) > 0.78 ? 0.42 : 0.08;
+                    charBuf[idx] = wordCharAt(word, col + row + uStep + vStep + lIdx * 11);
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        const uSamples = 17, vSamples = 13, epsU = 1 / uSamples, epsV = 1 / vSamples;
+        for (let rIdx = 0; rIdx < RINGS.length; rIdx++) {
+          const ring = RINGS[rIdx], ringNorm = rIdx / (RINGS.length - 1);
+          const petalGrowth = easeOutCubic(clamp((growth - (0.08 + ringNorm * 0.36)) / 0.46, 0, 1)) * breathe;
+          if (petalGrowth <= 0.01) continue;
+          const ringBloom = easeOutCubic(clamp((bloom - ringNorm * 0.12) / 0.88, 0, 1));
+
+          for (let pIdx = 0; pIdx < ring.count; pIdx++) {
+            for (let iu = 0; iu <= uSamples; iu++) {
+              const u = iu * epsU;
+              for (let iv = 0; iv <= vSamples; iv++) {
+                const v = (iv * epsV) * 2 - 1;
+                const p0 = evalPetalPoint(rIdx, pIdx, u, v, ringBloom, petalGrowth);
+                const pu = evalPetalPoint(rIdx, pIdx, Math.min(1, u + epsU), v, ringBloom, petalGrowth);
+                const pv = evalPetalPoint(rIdx, pIdx, u, clamp(v + epsV * 2, -1, 1), ringBloom, petalGrowth);
+                const tux = pu.x - p0.x, tuy = pu.y - p0.y, tuz = pu.z - p0.z;
+                const tvx = pv.x - p0.x, tvy = pv.y - p0.y, tvz = pv.z - p0.z;
+                let nx = tuy * tvz - tuz * tvy, ny = tuz * tvx - tux * tvz, nz = tux * tvy - tuy * tvx;
+                const nLen = Math.hypot(nx, ny, nz) || 1;
+                nx /= nLen; ny /= nLen; nz /= nLen;
+
+                const nx1 = nx * cosY - nz * sinY, nz1 = nx * sinY + nz * cosY;
+                const ny1 = ny * cosP - nz1 * sinP, nz2 = ny * sinP + nz1 * cosP;
+                if (nz2 < 0) { nx = -nx1; ny = -ny1; nz = -nz2; } else { nx = nx1; ny = ny1; nz = nz2; }
+
+                const proj = projectPoint(p0.x, p0.y, p0.z, cosY, sinY, cosP, sinP, scale, cx, cy);
+                const col = Math.floor(proj.sx / cellW), row = Math.floor(proj.sy / cellH);
+                if (col < 0 || col >= cols || row < 0 || row >= rows) continue;
+                const idx = row * cols + col;
+                const biasedDepth = proj.depth + ring.depthBias * (1 - u * 0.5);
+                if (biasedDepth < zbuf[idx]) {
+                  zbuf[idx] = biasedDepth; matBuf[idx] = 1; layerBuf[idx] = ringNorm;
+                  const diffuse = Math.max(0, nx * LX + ny * LY + nz * LZ);
+                  const absV = Math.abs(v);
+                  const edgeFactor = Math.max(u > 0.86 ? (u - 0.86) / 0.14 : 0, absV > 0.84 ? (absV - 0.84) / 0.16 : 0);
+                  const rim = Math.pow(1 - Math.abs(nz), 2.15) * 0.46 + edgeFactor * 0.34;
+                  const dither = (((col * 73856093) ^ (row * 19349663)) & 255) / 255 - 0.5;
+                  const baseFold = (1 - u) * 0.34;
+                  const creaseAO = clamp(0.62 + 0.38 * Math.sin(u * Math.PI) * (1 - baseFold * (1 - ringNorm * 0.54)), 0.22, 1.0);
+                  const raw = clamp((0.14 + diffuse * 0.66 + rim + ringNorm * 0.09 + dither * 0.025 * (1 - state.antiMoire * 0.5)) * creaseAO, 0.08, 1.0);
+                  shadeBuf[idx] = clamp(Math.pow(raw, 1 / Math.max(0.5, state.contrast)), 0.08, 1.0);
+                  rimBuf[idx] = clamp(rim, 0, 1);
+                  charBuf[idx] = wordCharAt(word, Math.floor(col * 0.5 + row * 0.18 + rIdx * 3));
+                }
+              }
+            }
+          }
+        }
+
+        const kW = [0.2, 0.6, 0.2], sBlend = clamp(state.antiMoire, 0, 1);
+        for (let r = 0; r < rows; r++) {
+          const rowOff = r * cols;
+          for (let c = 0; c < cols; c++) {
+            const idx = rowOff + c, m = matBuf[idx];
+            if (!m) continue;
+            const l0 = layerBuf[idx];
+            let accS = 0, accR = 0, wSum = 0;
+            for (let k = -1; k <= 1; k++) {
+              const nc = c + k;
+              if (nc < 0 || nc >= cols) continue;
+              const nIdx = rowOff + nc;
+              if (matBuf[nIdx] !== m || (m === 1 && Math.abs(layerBuf[nIdx] - l0) > 0.35)) continue;
+              const w = kW[k + 1];
+              accS += shadeBuf[nIdx] * w; accR += rimBuf[nIdx] * w; wSum += w;
+            }
+            tempShadeBuf[idx] = wSum > 0 ? accS / wSum : shadeBuf[idx];
+            tempRimBuf[idx] = wSum > 0 ? accR / wSum : rimBuf[idx];
+          }
+        }
+
+        state.emaWarmup = Math.min(1, state.emaWarmup + dt * 4.5);
+        const emaAlpha = state.emaWarmup < 0.05 ? 1.0 : clamp((0.28 + state.emaWarmup * 0.52) * Math.min(1, dt * 24 || 0.6), 0.2, 0.92);
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const idx = r * cols + c, m = matBuf[idx];
+            if (!m) { emaShadeBuf[idx] = 0; emaRimBuf[idx] = 0; continue; }
+            const l0 = layerBuf[idx];
+            let accS = 0, accR = 0, wSum = 0;
+            for (let k = -1; k <= 1; k++) {
+              const nr = r + k;
+              if (nr < 0 || nr >= rows) continue;
+              const nIdx = nr * cols + c;
+              if (matBuf[nIdx] !== m || (m === 1 && Math.abs(layerBuf[nIdx] - l0) > 0.35)) continue;
+              const w = kW[k + 1];
+              accS += tempShadeBuf[nIdx] * w; accR += tempRimBuf[nIdx] * w; wSum += w;
+            }
+            const vs = wSum > 0 ? accS / wSum : tempShadeBuf[idx];
+            const vr = wSum > 0 ? accR / wSum : tempRimBuf[idx];
+            const targetS = mix(shadeBuf[idx], vs, sBlend);
+            const targetR = mix(rimBuf[idx], vr, sBlend);
+            emaShadeBuf[idx] = emaShadeBuf[idx] ? mix(emaShadeBuf[idx], targetS, emaAlpha) : targetS;
+            emaRimBuf[idx] = emaRimBuf[idx] ? mix(emaRimBuf[idx], targetR, emaAlpha) : targetR;
+            smoothShadeBuf[idx] = emaShadeBuf[idx];
+            smoothRimBuf[idx] = emaRimBuf[idx];
+          }
+        }
+      }
+
+      function drawRose(visibility) {
+        rebuildColorLUTs();
+        const vis = clamp(visibility, 0, 1);
+        if (vis <= 0.01) { asciiFallback.classList.remove('active'); return 0; }
+
+        let drawnCells = 0;
+        ctx.save();
+        ctx.font = `500 ${fontSize.toFixed(2)}px "JetBrains Mono", ui-monospace, monospace`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+
+        for (let r = 0; r < rows; r++) {
+          const y = (r + 0.5) * cellH, rowOff = r * cols;
+          for (let c = 0; c < cols; c++) {
+            const idx = rowOff + c, ch = charBuf[idx];
+            if (!ch) continue;
+            const m = matBuf[idx], s = smoothShadeBuf[idx], rim = smoothRimBuf[idx];
+            const lumIdx = clamp(Math.floor((s + rim * 0.25) * (LUT_SIZE - 1)), 0, LUT_SIZE - 1);
+            const alpha = clamp((0.28 + s * 0.72) * vis, 0.04, 1.0);
+            const aIdx = clamp(Math.floor(alpha * (ALPHA_BUCKETS - 1)), 0, ALPHA_BUCKETS - 1);
+            const lut = m === 2 ? leafLUT : m === 3 ? stemLUT : paletteLUT;
+            ctx.fillStyle = lut[lumIdx][aIdx];
+            ctx.fillText(ch, (c + 0.5) * cellW, y);
+            drawnCells++;
+          }
+        }
+        ctx.restore();
+
+        if (drawnCells === 0) {
+          asciiFallback.classList.remove('active');
+        }
+        return drawnCells;
+      }
+
+      function drawPollen(dt, palette, strength) {
+        if (strength <= 0.01) return;
+        const cx = width * 0.5, cy = height * 0.44, scale = Math.min(width * 0.68, height * 0.84) * 0.9;
+        ctx.save();
+        ctx.globalCompositeOperation = 'lighter';
+        for (let i = 0; i < state.pollen.length; i++) {
+          const m = state.pollen[i];
+          m.angle += dt * m.orbitSpeed;
+          m.phase += dt * 1.6;
+          const twinkle = 0.35 + 0.65 * (0.5 + 0.5 * Math.sin(m.phase));
+          ctx.fillStyle = i % 3 === 0 ? palette.pollen : palette.accent;
+          ctx.globalAlpha = clamp(strength * twinkle * 0.62, 0, 0.7);
+          ctx.beginPath();
+          ctx.arc(cx + Math.cos(m.angle) * m.radius * scale, cy + (m.yOff + Math.sin(m.phase * 0.5) * 0.035) * scale, m.size, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.restore();
+      }
+
+      // 40-line Python-style rose code precisely synchronized to the 28s lifecycle
+      const CODE_LINES = [
+        '<span class="kw">import</span> math, time',
+        'WORD <span class="op">=</span> <span class="str">"LOVEYOU"</span>',
+        'CYCLE_SECONDS <span class="op">=</span> <span class="num">28.0</span>',
+        'GOLDEN_ANGLE <span class="op">=</span> <span class="num">2.399963229728653</span>',
+        'RINGS <span class="op">=</span> <span class="num">5</span>',
+        'LIGHT_DIR <span class="op">=</span> (<span class="num">0.45</span>, <span class="op">-</span><span class="num">0.72</span>, <span class="num">0.52</span>)',
+        'CAMERA_PITCH <span class="op">=</span> <span class="num">24.0</span>',
+        'POLLEN_COUNT <span class="op">=</span> <span class="num">44</span>',
+        '<span class="kw">def</span> <span class="fn">clamp</span>(v, lo, hi):',
+        '    <span class="kw">return</span> lo <span class="kw">if</span> v <span class="op">&lt;</span> lo <span class="kw">else</span> hi <span class="kw">if</span> v <span class="op">&gt;</span> hi <span class="kw">else</span> v',
+        '<span class="kw">def</span> <span class="fn">mix</span>(a, b, t):',
+        '    <span class="kw">return</span> a <span class="op">+</span> (b <span class="op">-</span> a) <span class="op">*</span> t',
+        '<span class="kw">def</span> <span class="fn">ease_out_cubic</span>(x):',
+        '    <span class="kw">return</span> <span class="num">1.0</span> <span class="op">-</span> (<span class="num">1.0</span> <span class="op">-</span> <span class="fn">clamp</span>(x, <span class="num">0</span>, <span class="num">1</span>)) <span class="op">**</span> <span class="num">3</span>',
+        '<span class="kw">def</span> <span class="fn">ease_in_out_cubic</span>(x):',
+        '    t <span class="op">=</span> <span class="fn">clamp</span>(x, <span class="num">0.0</span>, <span class="num">1.0</span>)',
+        '    <span class="kw">return</span> <span class="num">4</span> <span class="op">*</span> t <span class="op">**</span> <span class="num">3</span> <span class="kw">if</span> t <span class="op">&lt;</span> <span class="num">0.5</span> <span class="kw">else</span> <span class="num">1</span> <span class="op">-</span> (<span class="op">-</span><span class="num">2</span> <span class="op">*</span> t <span class="op">+</span> <span class="num">2</span>) <span class="op">**</span> <span class="num">3</span> <span class="op">/</span> <span class="num">2</span>',
+        '<span class="kw">def</span> <span class="fn">evaluate_lifecycle</span>(t):',
+        '    p <span class="op">=</span> (t <span class="op">%</span> CYCLE_SECONDS) <span class="op">/</span> CYCLE_SECONDS',
+        '    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.20</span>: <span class="kw">return</span> <span class="str">"growing"</span>',
+        '    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.40</span>: <span class="kw">return</span> <span class="str">"blooming"</span>',
+        '    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.60</span>: <span class="kw">return</span> <span class="str">"pollen"</span>',
+        '    <span class="kw">if</span> p <span class="op">&lt;</span> <span class="num">0.80</span>: <span class="kw">return</span> <span class="str">"closing"</span>',
+        '    <span class="kw">return</span> <span class="str">"retracting"</span>',
+        '<span class="kw">def</span> <span class="fn">petal_point</span>(ring, idx, u, v, bloom):',
+        '    phi <span class="op">=</span> idx <span class="op">*</span> GOLDEN_ANGLE <span class="op">+</span> ring <span class="op">*</span> <span class="num">0.72</span>',
+        '    ruffle <span class="op">=</span> math.<span class="fn">sin</span>(u <span class="op">*</span> math.pi <span class="op">*</span> <span class="num">2.5</span> <span class="op">+</span> idx) <span class="op">*</span> <span class="num">0.025</span>',
+        '    arch <span class="op">=</span> math.<span class="fn">sin</span>(u <span class="op">*</span> math.pi <span class="op">*</span> <span class="num">0.82</span>) <span class="op">*</span> <span class="num">0.14</span> <span class="op">+</span> ruffle',
+        '    <span class="kw">return</span> <span class="fn">rotate_y</span>(phi, arch, bloom)',
+        '<span class="kw">def</span> <span class="fn">project</span>(x, y, z, yaw, pitch):',
+        '    persp <span class="op">=</span> <span class="num">2.75</span> <span class="op">/</span> (<span class="num">2.75</span> <span class="op">+</span> z)',
+        '    <span class="kw">return</span> x <span class="op">*</span> persp, y <span class="op">*</span> persp, z',
+        '<span class="kw">def</span> <span class="fn">receptacle_and_leaves</span>(growth):',
+        '    stem <span class="op">=</span> <span class="fn">sample_curve</span>(growth, <span class="num">44</span>)',
+        '    <span class="kw">return</span> stem <span class="op">+</span> <span class="fn">sepals</span>(<span class="num">5</span>) <span class="op">+</span> <span class="fn">leaves</span>(<span class="num">3</span>)',
+        '<span class="kw">def</span> <span class="fn">phyllotaxis_rings</span>(bloom, yaw):',
+        '    <span class="kw">return</span> [<span class="fn">petal_point</span>(r, i, bloom) <span class="kw">for</span> r <span class="kw">in</span> <span class="fn">range</span>(RINGS)]',
+        '<span class="kw">def</span> <span class="fn">anti_moire_ema</span>(buffer, alpha):',
+        '    <span class="kw">return</span> <span class="fn">blur_x</span>(<span class="fn">blur_y</span>(buffer, alpha))',
+        '<span class="kw">def</span> <span class="fn">render_rose</span>(growth, bloom, yaw): <span class="kw">return</span> <span class="fn">anti_moire_ema</span>(RINGS)'
+      ];
+      const CODE_PLAIN = CODE_LINES.map((html) => html.replace(/<[^>]+>/g, ''));
+      const TOTAL_CODE_CHARS = CODE_PLAIN.join('\n').length;
+
+      const codeLinesEl = document.getElementById('codeLines');
+      const terminalBody = document.getElementById('terminalBody');
+      const phaseTag = document.getElementById('phaseTag');
+      const loopCounter = document.getElementById('loopCounter');
+      let streamedChars = 0;
+
+      function resetTerminalStream() {
+        streamedChars = 0;
+        codeLinesEl.innerHTML = '';
+        if (terminalBody) terminalBody.scrollTop = 0;
+      }
+
+      function easeInAccel(x) {
+        const t = clamp(x, 0, 1);
+        return Math.pow(t, 2.2);
+      }
+
+      function syncTerminal(t, life) {
+        if (!state.codeEnabled) return;
+
+        const p = (t % CYCLE_DURATION) / CYCLE_DURATION;
+        const isErasing = p >= 0.60;
+        phaseTag.textContent = isErasing ? 'backspace' : life.phase;
+        loopCounter.textContent = `#${String(state.loopCount).padStart(2, '0')} · loop`;
+
+        if (!state.paused) {
+          if (!isErasing) {
+            // Even/uniform typing across all 40 lines from p = 0.00 to p = 0.60
+            const writeProgress = clamp(p / 0.60, 0, 1);
+            streamedChars = Math.round(writeProgress * TOTAL_CODE_CHARS);
+          } else {
+            const rawClose = clamp(1 - Math.min(life.growth, life.visibility), 0, 1);
+            const closeProgress = Math.max(life.closeProgress || 0, rawClose);
+            const eraseFactor = easeInAccel(closeProgress);
+            streamedChars = Math.max(0, Math.round((1 - eraseFactor) * TOTAL_CODE_CHARS));
+
+            if (life.visibility <= 0.005 || life.growth <= 0.005 || p >= 0.998) {
+              streamedChars = 0;
+            }
+          }
+        }
+
+        let remaining = streamedChars;
+        let html = '';
+        for (let i = 0; i < CODE_PLAIN.length && remaining > 0; i++) {
+          const plain = CODE_PLAIN[i];
+          const take = Math.min(plain.length, remaining);
+          remaining -= take + 1;
+          const ln = String(i + 1).padStart(2, '0');
+          const content = take >= plain.length ? CODE_LINES[i] : plain.slice(0, take).replace(/&/g, '&amp;').replace(/</g, '&lt;');
+          html += `<div class="code-line"><span class="ln">${ln}</span><span>${content}</span></div>`;
+        }
+        codeLinesEl.innerHTML = html;
+        terminalBody.scrollTop = terminalBody.scrollHeight;
+      }
+
+      // Pointer drag with inertia
+      canvas.addEventListener('pointerdown', (e) => {
+        if (!state.hasStarted) return;
+        state.dragging = true; state.lastX = e.clientX; state.lastY = e.clientY;
+        state.velYaw = 0; state.velPitch = 0;
+        try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+      });
+      canvas.addEventListener('pointermove', (e) => {
+        if (!state.dragging || !state.hasStarted) return;
+        const dx = e.clientX - state.lastX, dy = e.clientY - state.lastY;
+        state.velYaw = dx * 0.010; state.velPitch = dy * 0.14;
+        state.dragYaw += state.velYaw; state.dragPitch = clamp(state.dragPitch + state.velPitch, -14, 24);
+        state.lastX = e.clientX; state.lastY = e.clientY;
+      });
+      const endDrag = () => { state.dragging = false; };
+      canvas.addEventListener('pointerup', endDrag);
+      canvas.addEventListener('pointercancel', endDrag);
+
+      // DOM elements
+      const appRoot = document.getElementById('appRoot');
+      const welcomeCard = document.getElementById('welcomeCard');
+      const closeWelcomeBtn = document.getElementById('closeWelcomeBtn');
+      const openRoseBtn = document.getElementById('openRoseBtn');
+      const settingsToggle = document.getElementById('settingsToggle');
+      const settingsDrawer = document.getElementById('settingsDrawer');
+      const closeDrawer = document.getElementById('closeDrawer');
+      const titleBtn = document.getElementById('titleBtn');
+      const titleLabel = document.getElementById('titleLabel');
+      const titleInput = document.getElementById('titleInput');
+      const wordInput = document.getElementById('wordInput');
+      const contrastRange = document.getElementById('contrastRange');
+      const contrastVal = document.getElementById('contrastVal');
+      const smoothRange = document.getElementById('smoothRange');
+      const smoothVal = document.getElementById('smoothVal');
+      const densityRange = document.getElementById('densityRange');
+      const densityVal = document.getElementById('densityVal');
+      const tiltRange = document.getElementById('tiltRange');
+      const tiltVal = document.getElementById('tiltVal');
+      const playBtn = document.getElementById('playBtn');
+      const restartBtn = document.getElementById('restartBtn');
+      const welcomeBtn = document.getElementById('welcomeBtn');
+      const exportHtmlBtn = document.getElementById('exportHtmlBtn');
+      const copyTgLinkBtn = document.getElementById('copyTgLinkBtn');
+      const shareLinkInput = document.getElementById('shareLinkInput');
+      const shareStatus = document.getElementById('shareStatus');
+      const reloadBtn = document.getElementById('reloadBtn');
+
+      if (reloadBtn) {
+        reloadBtn.addEventListener('click', () => window.location.reload());
+      }
+
+      function persistState() {
+        safeSaveStorage({
+          title: state.title, word: state.word, palette: state.palette, layout: state.layout,
+          codeEnabled: state.codeEnabled, contrast: state.contrast, antiMoire: state.antiMoire,
+          density: state.density, pitchDeg: state.pitchDeg
+        });
+      }
+
+      function applyPalette(key) {
+        const name = PALETTES[key] ? key : 'violet';
+        state.palette = name;
+        const pal = PALETTES[name];
+        const root = document.documentElement.style;
+        root.setProperty('--title', pal.title);
+        root.setProperty('--accent', pal.accent);
+        root.setProperty('--glow', pal.glow);
+        paletteLUT = null;
+        document.querySelectorAll('.chip[data-palette]').forEach((btn) => btn.classList.toggle('active', btn.dataset.palette === name));
+        persistState();
+      }
+
+      function applyLayout(layout) {
+        const mode = ['bottom-code', 'side', 'overlay'].includes(layout) ? layout : 'bottom-code';
+        state.layout = mode;
+        appRoot.classList.remove('layout-bottom-code', 'layout-side', 'layout-overlay');
+        appRoot.classList.add(`layout-${mode}`);
+        document.querySelectorAll('.chip[data-layout]').forEach((btn) => btn.classList.toggle('active', btn.dataset.layout === mode));
+        persistState();
+        resize();
+        requestAnimationFrame(() => resize());
+      }
+
+      function applyCodeEnabled(enabled) {
+        state.codeEnabled = Boolean(enabled);
+        appRoot.classList.toggle('code-off', !state.codeEnabled);
+        document.querySelectorAll('.chip[data-code]').forEach((btn) => {
+          btn.classList.toggle('active', (btn.dataset.code === 'on') === state.codeEnabled);
+        });
+        persistState();
+        resize();
+      }
+
+      function syncDrawerUI() {
+        titleInput.value = state.title;
+        titleLabel.textContent = state.title || 'ты - моя роза';
+        wordInput.value = state.word;
+        contrastRange.value = String(state.contrast);
+        contrastVal.textContent = state.contrast.toFixed(2);
+        smoothRange.value = String(state.antiMoire);
+        smoothVal.textContent = state.antiMoire.toFixed(2);
+        densityRange.value = String(state.density);
+        densityVal.textContent = state.density.toFixed(2);
+        tiltRange.value = String(state.pitchDeg);
+        tiltVal.textContent = `${state.pitchDeg}°`;
+        applyPalette(state.palette);
+        applyLayout(state.layout);
+        applyCodeEnabled(state.codeEnabled);
+      }
+
+      function toggleDrawer(force) {
+        const open = typeof force === 'boolean' ? force : !settingsDrawer.classList.contains('open');
+        settingsDrawer.classList.toggle('open', open);
+        haptic('light');
+      }
+
+      function renderIdleZeroFrame() {
+        ctx.clearRect(0, 0, width, height);
+        asciiFallback.classList.remove('active');
+        resetTerminalStream();
+        phaseTag.textContent = 'idle';
+        loopCounter.textContent = `#${String(state.loopCount).padStart(2, '0')} · idle`;
+      }
+
+      function startRoseCycle() {
+        state.hasStarted = true;
+        state.paused = false;
+        state.t = 0;
+        state.loopCount = 1;
+        state.dragYaw = 0;
+        state.dragPitch = 0;
+        state.velYaw = 0;
+        state.velPitch = 0;
+        state.emaWarmup = 0;
+        state.lastTime = 0;
+        playBtn.textContent = 'Пауза';
+        resetTerminalStream();
+        welcomeCard.classList.add('hidden');
+        haptic('medium');
+        syncViewportHeight();
+        if (!rafId) {
+          rafId = requestAnimationFrame(frame);
+        }
+      }
+
+      function openWelcomeOverlay() {
+        state.hasStarted = false;
+        state.paused = false;
+        state.t = 0;
+        state.lastTime = 0;
+        if (rafId) {
+          cancelAnimationFrame(rafId);
+          rafId = 0;
+        }
+        toggleDrawer(false);
+        renderIdleZeroFrame();
+        welcomeCard.classList.remove('hidden');
+        haptic('light');
+      }
+
+      closeWelcomeBtn.addEventListener('click', startRoseCycle);
+      openRoseBtn.addEventListener('click', startRoseCycle);
+
+      settingsToggle.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawer(); });
+      titleBtn.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawer(); });
+      closeDrawer.addEventListener('click', (e) => { e.stopPropagation(); toggleDrawer(false); });
+      settingsDrawer.addEventListener('click', (e) => { e.stopPropagation(); });
+      document.addEventListener('click', (e) => {
+        if (!settingsDrawer.classList.contains('open')) return;
+        const t = e.target;
+        if (settingsDrawer.contains(t) || settingsToggle.contains(t) || titleBtn.contains(t)) return;
+        toggleDrawer(false);
+      });
+
+      document.querySelectorAll('.chip[data-palette]').forEach((btn) => btn.addEventListener('click', () => applyPalette(btn.dataset.palette)));
+      document.querySelectorAll('.chip[data-layout]').forEach((btn) => btn.addEventListener('click', () => applyLayout(btn.dataset.layout)));
+      document.querySelectorAll('.chip[data-code]').forEach((btn) => btn.addEventListener('click', () => {
+        applyCodeEnabled(btn.dataset.code === 'on');
+        haptic('light');
+      }));
+
+      titleInput.addEventListener('input', (e) => {
+        state.title = e.target.value.slice(0, 32);
+        titleLabel.textContent = state.title || 'ты - моя роза';
+        persistState();
+      });
+      wordInput.addEventListener('input', (e) => { state.word = sanitizeWord(e.target.value); persistState(); });
+      contrastRange.addEventListener('input', (e) => { state.contrast = parseFloat(e.target.value); contrastVal.textContent = state.contrast.toFixed(2); persistState(); });
+      smoothRange.addEventListener('input', (e) => { state.antiMoire = parseFloat(e.target.value); smoothVal.textContent = state.antiMoire.toFixed(2); persistState(); });
+      densityRange.addEventListener('input', (e) => { state.density = parseFloat(e.target.value); densityVal.textContent = state.density.toFixed(2); persistState(); resize(); });
+      tiltRange.addEventListener('input', (e) => { state.pitchDeg = parseFloat(e.target.value); tiltVal.textContent = `${state.pitchDeg}°`; persistState(); });
+
+      playBtn.addEventListener('click', () => {
+        if (!state.hasStarted) return;
+        state.paused = !state.paused;
+        playBtn.textContent = state.paused ? 'Пуск' : 'Пауза';
+        haptic('light');
+      });
+
+      restartBtn.addEventListener('click', () => {
+        state.hasStarted = true;
+        state.paused = false;
+        state.t = 0;
+        state.lastTime = 0;
+        state.emaWarmup = 0;
+        playBtn.textContent = 'Пауза';
+        resetTerminalStream();
+        welcomeCard.classList.add('hidden');
+        haptic('light');
+        if (!rafId) {
+          rafId = requestAnimationFrame(frame);
+        }
+      });
+
+      welcomeBtn.addEventListener('click', openWelcomeOverlay);
+
+      function buildShareUrl() {
+        const base = `${window.location.origin}${window.location.pathname}`;
+        const params = new URLSearchParams({
+          title: state.title || 'ты - моя роза',
+          text: state.word,
+          palette: state.palette,
+          layout: state.layout,
+          code: state.codeEnabled ? '1' : '0',
+          skipIntro: '1'
+        });
+        return `${base}?${params.toString()}`;
+      }
+
+      exportHtmlBtn.addEventListener('click', () => {
+        try {
+          const clone = document.documentElement.cloneNode(true);
+          const serializedState = JSON.stringify({
+            title: state.title, word: state.word, palette: state.palette, layout: state.layout,
+            codeEnabled: state.codeEnabled, contrast: state.contrast, antiMoire: state.antiMoire,
+            density: state.density, pitchDeg: state.pitchDeg
+          });
+          const html = `<!DOCTYPE html>\n${clone.outerHTML}`.replace(
+            'const STORAGE_KEY = \'bloom_rose_tma_state_v1\';',
+            `const STORAGE_KEY = 'bloom_rose_tma_state_v1'; try { window.localStorage.setItem(STORAGE_KEY, ${JSON.stringify(serializedState)}); } catch (_) {}`
+          );
+          const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
+          const url = URL.createObjectURL(blob);
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = 'bloom_rose.html';
+          document.body.appendChild(a);
+          a.click();
+          a.remove();
+          window.setTimeout(() => URL.revokeObjectURL(url), 1500);
+          shareStatus.textContent = 'Файл bloom_rose.html сохранён';
+        } catch (err) {
+          shareStatus.textContent = `Ошибка экспорта: ${err && err.message ? err.message : err}`;
+        }
+      });
+
+      copyTgLinkBtn.addEventListener('click', () => {
+        const url = buildShareUrl();
+        shareLinkInput.style.display = 'block';
+        shareLinkInput.value = url;
+
+        let copied = false;
+        try {
+          shareLinkInput.focus();
+          shareLinkInput.select();
+          shareLinkInput.setSelectionRange(0, url.length);
+          copied = document.execCommand('copy');
+        } catch (_) {}
+
+        shareStatus.textContent = copied
+          ? 'Ссылка скопирована в буфер обмена'
+          : 'Выделите и скопируйте ссылку вручную';
+
+        try {
+          if (tg && typeof tg.openTelegramLink === 'function') {
+            const tgShare = `https://t.me/share/url?url=${encodeURIComponent(url)}&text=${encodeURIComponent(state.title || 'ты - моя роза')}`;
+            tg.openTelegramLink(tgShare);
+          }
+        } catch (_) {}
+      });
+
+      function syncThemeParams() {
+        if (!tg || !tg.themeParams) return;
+        try {
+          const tp = tg.themeParams;
+          if (tp.bg_color && /^#[0-9a-f]{6}$/i.test(tp.bg_color)) document.documentElement.style.setProperty('--bg', tp.bg_color);
+          if (tp.secondary_bg_color && /^#[0-9a-f]{6}$/i.test(tp.secondary_bg_color)) document.documentElement.style.setProperty('--panel', tp.secondary_bg_color);
+        } catch (_) {}
+      }
+
+      try {
+        if (tg) {
+          if (typeof tg.ready === 'function') tg.ready();
+          if (typeof tg.expand === 'function') tg.expand();
+          syncThemeParams();
+          if (typeof tg.onEvent === 'function') {
+            tg.onEvent('viewportChanged', debouncedResize);
+            tg.onEvent('themeChanged', syncThemeParams);
+          }
+        }
+      } catch (_) {}
+
+      const ro = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(debouncedResize) : null;
+      if (ro) ro.observe(stage);
+      window.addEventListener('resize', debouncedResize);
+      window.addEventListener('orientationchange', debouncedResize);
+      if (window.visualViewport) {
+        window.visualViewport.addEventListener('resize', debouncedResize);
+        window.visualViewport.addEventListener('scroll', debouncedResize);
+      }
+
+      function frame(now) {
+        if (!state.hasStarted) {
+          rafId = 0;
+          return;
+        }
+        try {
+          if (!state.lastTime) state.lastTime = now;
+          const dt = Math.min(0.05, Math.max(0, (now - state.lastTime) / 1000));
+          state.lastTime = now;
+
+          const prevT = state.t;
+          if (!state.paused) {
+            state.t = (state.t + dt) % CYCLE_DURATION;
+            if (state.t < prevT) {
+              state.loopCount += 1;
+              resetTerminalStream();
+            }
+          }
+
+          if (!state.dragging) {
+            state.dragYaw += state.velYaw;
+            state.dragPitch = clamp(state.dragPitch + state.velPitch, -14, 24);
+            state.velYaw *= 0.92;
+            state.velPitch *= 0.90;
+          }
+
+          const palette = PALETTES[state.palette] || PALETTES.violet;
+          const yaw = state.t * 0.21 + state.dragYaw;
+          const pitchDeg = clamp(state.pitchDeg + state.dragPitch, 8, 58);
+          const life = evaluateLifecycle(state.t);
+
+          ctx.clearRect(0, 0, width, height);
+          renderRose(life.growth, life.bloom, yaw, pitchDeg, dt);
+          drawRose(life.visibility);
+          drawPollen(dt, palette, life.pollen);
+          syncTerminal(state.t, life);
+        } catch (err) {
+          showErrorBanner(err);
+          return;
+        }
+        rafId = requestAnimationFrame(frame);
+      }
+
+      function shouldSkipWelcome() {
+        try {
+          const q = new URLSearchParams(window.location.search);
+          const startParam = (tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || q.get('tgWebAppStartParam') || '';
+          return q.get('skipIntro') === '1' || q.get('autostart') === '1' || startParam === 'skipIntro=1' || startParam === 'autostart=1';
+        } catch (_) {
+          return false;
+        }
+      }
+
+      function boot() {
+        syncDrawerUI();
+        rebuildColorLUTs();
+        initParticles();
+        syncViewportHeight();
+
+        if (shouldSkipWelcome()) {
+          startRoseCycle();
+        } else {
+          state.hasStarted = false;
+          welcomeCard.classList.remove('hidden');
+          renderIdleZeroFrame();
+        }
+      }
+
+      if (document.readyState === 'loading') {
+        window.addEventListener('DOMContentLoaded', boot, { once: true });
+      } else {
+        boot();
+      }
+    })();
+  </script>
+
+
+      <script>
+        (function() {
+          // The root element's background fills the whole page. As in CSS,
+          // the body's background is used when the root element has none.
+          function getPageBackgroundColor() {
+            var docStyle = window.getComputedStyle(document.documentElement);
+            var color = docStyle.backgroundColor;
+            if ((color === 'rgba(0, 0, 0, 0)' || color === 'transparent') &&
+                docStyle.backgroundImage === 'none' && document.body) {
+              color = window.getComputedStyle(document.body).backgroundColor;
+            }
+            return color || '';
+          }
+
+          var lastReportedColor = '';
+          function reportBackgroundColor() {
+            try {
+              var color = getPageBackgroundColor();
+              if (color === lastReportedColor) return;
+              lastReportedColor = color;
+              window.parent.postMessage({
+                type: 'ATARI_CODE_EMBED_BACKGROUND_COLOR',
+                backgroundColor: color
+              }, '*');
+            } catch (e) {}
+          }
+
+          // The page background usually changes through an attribute on html
+          // or body (for example a theme class), a style sheet in head, or the
+          // system color scheme.
+          if (typeof MutationObserver !== 'undefined') {
+            var observer = new MutationObserver(reportBackgroundColor);
+            observer.observe(document.documentElement, {attributes: true});
+            if (document.body) {
+              observer.observe(document.body, {attributes: true});
+            }
+            if (document.head) {
+              observer.observe(document.head, {
+                attributes: true,
+                childList: true,
+                subtree: true,
+                characterData: true
+              });
+            }
+          }
+          var colorSchemeQuery =
+              window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)');
+          if (colorSchemeQuery && colorSchemeQuery.addEventListener) {
+            colorSchemeQuery.addEventListener('change', reportBackgroundColor);
+          }
+          window.addEventListener('load', reportBackgroundColor);
+          window.addEventListener('transitionend', reportBackgroundColor);
+          window.addEventListener('animationend', reportBackgroundColor);
+          reportBackgroundColor();
+        })();
+      </script>
+    </body></html>
